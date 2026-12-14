@@ -31,6 +31,10 @@ pub struct Config {
     pub metrics_token: Option<String>,
     pub relay: Relay,
     pub limits: Limits,
+    /// Run the media plane (SFU). Off only for control-plane-only test runs.
+    pub media: bool,
+    /// Grace period for `going_away` on shutdown: clients reconnect after this many ms.
+    pub shutdown_retry_ms: u32,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -93,6 +97,8 @@ impl Default for Config {
             metrics_token: None,
             relay: Relay { mode: "none".into(), ttl_secs: 3600, ..Relay::default() },
             limits: Limits::default(),
+            media: true,
+            shutdown_retry_ms: 1500,
         }
     }
 }
@@ -172,6 +178,18 @@ impl Config {
         }
         if let Some(v) = get("WTG_MAX_PARTICIPANTS") {
             self.limits.participants_per_room = v.parse().map_err(|_| "WTG_MAX_PARTICIPANTS")?;
+        }
+        if let Some(v) = get("WTG_MAX_WAITING") {
+            self.limits.waiting_per_room = v.parse().map_err(|_| "WTG_MAX_WAITING")?;
+        }
+        if let Some(v) = get("WTG_MAX_ROOMS") {
+            self.limits.rooms = v.parse().map_err(|_| "WTG_MAX_ROOMS")?;
+        }
+        if let Some(v) = get("WTG_SOCKETS_PER_IP") {
+            self.limits.sockets_per_ip = v.parse().map_err(|_| "WTG_SOCKETS_PER_IP")?;
+        }
+        if let Some(v) = get("WTG_MEDIA") {
+            self.media = !(v == "0" || v == "false");
         }
         Ok(())
     }

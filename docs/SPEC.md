@@ -824,3 +824,37 @@ These do not block implementation; defaults are in brackets.
 | WASM engine makes debugging harder | low | JSON inputs and commands are logged on demand and can be replayed natively |
 | Single region is far from some participants | low for now | measure with call summaries; multi-region design is ready (16.5) |
 | Owner cannot operate a server | medium | one container, German operations guide, health page, managed relay |
+
+## Deviations
+
+Recorded during implementation (rule: small, with a reason, nothing dropped silently).
+
+1. **`ping`/`pong` field is `ts`, not `t`** (8.4). `t` is already the message-type tag of every frame, so a
+   field of the same name would collide in the JSON encoding. Meaning unchanged.
+2. **Room id = 8 random characters + 4 check characters** (8.2). The last four characters are an HMAC of the
+   first eight under the server secret, so ids this server never issued are rejected without a lookup
+   (`room_not_found`) and guessing needs a valid check as well. Random part: about 40 bits instead of 59;
+   together with the check, the per-IP rate limit and admission by the host this is still far beyond
+   guessing range. Display format `xxxx-xxxx-xxxx` unchanged.
+3. **Two extra client messages: `name`** (rename in the green room or call) **and server message `quality`**
+   (host only, every 5 s, data for the presenter overlay of M4). The spec lists the overlay but no message
+   that carries its data.
+4. **`welcome` carries `epoch`** (8.4). It identifies the server process; a client that sees a new epoch
+   after a reconnect rebuilds its media transport instead of trying an ICE restart against a server that
+   no longer knows it. Needed to meet scenario 8 without a timeout.
+5. **Deny, then knock again uses a new socket** (8.6). After `denied` the client closes its control socket
+   and reconnects (new green-room session) so a second knock starts from a clean state. The guest sees the
+   message and the button stays usable, as required.
+6. **Unload grace** (8.5). A guest whose page sends `leave{reason:"unload"}` (reload, tab close) is removed
+   only after 4 s; if the same session comes back within that time it stays in the call without a
+   "hat aufgelegt" toast. Without this a reload would flash "left" and "joined" to everyone.
+7. **`slots` does not take part in `rev` gap detection**. `slots` is per receiver and always a full map,
+   so a lost or reordered `slots` message cannot leave a client inconsistent; counting it would trigger
+   needless `sync` round trips on every slot change.
+8. **`room_full` is non-fatal for a knock** (12.4). A guest who knocks into a full call sees the message and
+   may retry (after 30 s); only a resume into a full call is fatal.
+9. **Help panel gains one row (Shift+D)**, marked `data-v2` so the visual parity test can tell it apart
+   from the prototype.
+10. **A call started by the presenter opens Face to Face; a presenter page returning after a reload adopts
+    the call's current slide** instead of announcing its own (fresh) state. Otherwise a host reload would
+    reset everyone to slide 1.

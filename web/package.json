@@ -5,10 +5,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit -p . && vite build && node scripts/size-check.mjs",
-    "typecheck": "tsc --noEmit -p ."
+    "build": "npm run wasm && tsc --noEmit -p . && vite build && node scripts/size-check.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "wasm": "node scripts/build-wasm.mjs"
   },
   "devDependencies": {
+    "binaryen": "132.0.0",
     "typescript": "7.0.2",
     "vite": "8.4.3"
   }

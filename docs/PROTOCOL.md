@@ -46,7 +46,7 @@ error code is missing here.
 
 | `t` | Fields | Notes |
 |-----|--------|-------|
-| `welcome` | `pid`, `session`, `role`, `iceServers`, `serverTime`, `limits{maxParticipants, media}`, `room` | first answer to `hello` |
+| `welcome` | `pid`, `session`, `role`, `iceServers`, `serverTime`, `limits{maxParticipants, media}`, `room`, `epoch` | first answer to `hello`; `epoch` identifies the server process: a client that sees a new epoch rebuilds its media transport |
 | `waiting` | `hostOnline` | the guest is in the green room or has knocked |
 | `knock` | `pid`, `name` | to the host: someone wants in |
 | `knock_gone` | `pid` | to the host: the knock card can go |
@@ -70,7 +70,7 @@ error code is missing here.
 | Code | Fatal | Meaning |
 |------|-------|---------|
 | `room_not_found` | yes | malformed room id or one this server never issued |
-| `room_full` | yes | the call already has the maximum number of participants |
+| `room_full` | yes / no | fatal when an admitted session resumes into a full call; non-fatal (`retryMs` 30000) when a guest knocks or is admitted while the call is full |
 | `lobby_full` | yes | too many guests are waiting |
 | `denied` | yes | admission refused (the `denied` message is the normal path) |
 | `unauthorized` | yes | host action without host rights, or an invalid host token |
@@ -90,6 +90,11 @@ host gets `knock` → host `admit` → guest `joined` (+ `slots`), everyone else
 Resume: `hello{token: admitted session}` → `welcome` → `joined`. No knock. After a server restart the
 room is re-created from the first valid token presented for it.
 
-Host start: `hello{token: host token}` → `welcome{role: host}` → `knock` → `joined`. The host sends
-`present` with its current slide after every `joined`, so the room's presentation state is restored
-after a server restart.
+Host start: `hello{token: host token}` → `welcome{role: host}` → `knock` → `joined`. After every
+`joined` the host re-sends `present` if its own state differs from the snapshot, so the room's
+presentation state is restored after a server restart. A host page without a state of its own (after a
+reload) adopts the snapshot instead. When the host starts a new call, knocks that arrived while no call was
+running are shown again.
+
+Deny: the guest gets `denied`, shows the message and stays in the green room. The client then reconnects
+with a fresh socket (and a fresh green-room session) so that a second knock starts clean.

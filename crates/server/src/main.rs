@@ -1,31 +1,57 @@
 //! wtg-live-server: one binary with HTTP, signalling, room logic and the SFU.
+//!
+//! Usage:
+//!   wtg-live-server [--config wtg-live.toml]
+//!   wtg-live-server hash-code <code>     prints a salted hash for `host_codes`
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod api;
 mod config;
+mod control;
+#[cfg(feature = "test-hooks")]
+mod debug;
 mod http;
+mod relay;
+mod secret;
+mod state;
+mod ws;
 
+use axum::routing::{get, post};
+use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+use tokio::sync::{mpsc, oneshot};
 
-struct App {
-    started: Instant,
-}
-
-impl http::HealthSource for App {
+impl http::HealthSource for state::AppState {
     fn rooms(&self) -> u64 {
-        0
+        self.gauges.rooms.load(std::sync::atomic::Ordering::Relaxed)
     }
     fn participants(&self) -> u64 {
-        0
+        self.gauges.participants.load(std::sync::atomic::Ordering::Relaxed)
     }
     fn uptime_secs(&self) -> u64 {
         self.started.elapsed().as_secs()
     }
 }
 
+fn hash_code_cmd(code: &str) {
+    let mut salt = [0u8; 9];
+    rand::fill(&mut salt);
+    let salt = wtg_proto::ids::chars_from_bytes(&salt.repeat(2), 12);
+    println!("{}", wtg_proto::token::hash_code(&salt, code));
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("hash-code") {
+        match args.get(2) {
+            Some(code) => hash_code_cmd(code),
+            None => eprintln!("usage: wtg-live-server hash-code <code>"),
+        }
+        return;
+    }
     let cfg_path = args.iter().position(|a| a == "--config").and_then(|i| args.get(i + 1)).map(String::as_str);
     let cfg = match config::Config::load(cfg_path) {
         Ok(c) => c,
@@ -34,21 +60,144 @@ async fn main() {
             std::process::exit(2);
         }
     };
-    tracing_subscriber::fmt().with_env_filter(cfg.log_level.clone()).init();
-    let app = Arc::new(App { started: Instant::now() });
-    let router = http::health_route::<App>()
-        .with_state(app)
+    let filter = tracing_subscriber::EnvFilter::try_new(&cfg.log_level)
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    if cfg.log_json {
+        tracing_subscriber::fmt().json().with_env_filter(filter).init();
+    } else {
+        tracing_subscriber::fmt().with_env_filter(filter).init();
+    }
+    if let Err(e) = run(cfg).await {
+        tracing::error!(error = %e, "fatal");
+        std::process::exit(1);
+    }
+    // Do not wait for lingering socket tasks.
+    std::process::exit(0);
+}
+
+async fn run(cfg: config::Config) -> Result<(), String> {
+    let secret = secret::load_or_create(&cfg.secret_file)?;
+    let keys = wtg_proto::Keys::new(secret);
+    if cfg.host_codes.is_empty() {
+        tracing::warn!("no host_codes configured: nobody can create rooms (see `wtg-live-server hash-code`)");
+    }
+    let metrics = metrics_exporter_prometheus::PrometheusBuilder::new()
+        .install_recorder()
+        .map_err(|e| tracing::warn!(error = %e, "metrics disabled"))
+        .ok();
+    let mut epoch = [0u8; 16];
+    rand::fill(&mut epoch);
+    let epoch = wtg_proto::ids::chars_from_bytes(&epoch, 8);
+    let media_plane = false; // The SFU is attached in M2.
+    let room_cfg = wtg_room::Config {
+        max_participants: cfg.limits.participants_per_room,
+        max_waiting: cfg.limits.waiting_per_room,
+        max_rooms: cfg.limits.rooms,
+        knocks_per_minute: cfg.limits.knocks_per_minute,
+        media: cfg.media && media_plane,
+        epoch: epoch.clone(),
+        ..wtg_room::Config::default()
+    };
+    let started = Instant::now();
+    let gauges = Arc::new(control::Gauges::default());
+    let relay = Arc::new(relay::Relay::new(&cfg.relay));
+    let relay_mode = relay.mode().to_string();
+    let (ctl_tx, ctl_rx) = mpsc::channel(control::ACTOR_QUEUE);
+    let actor = control::Actor {
+        server: wtg_room::Server::new(room_cfg, keys),
+        started,
+        conns: HashMap::new(),
+        gauges: gauges.clone(),
+        relay: relay.clone(),
+        media: None,
+        summary_dir: cfg.summary_dir.clone(),
+        conn_pid: HashMap::new(),
+    };
+    let actor_task = tokio::spawn(actor.run(ctl_rx));
+
+    let st = Arc::new(state::AppState {
+        limits: state::Limits::new(&cfg),
+        cfg: cfg.clone(),
+        ctl: ctl_tx.clone(),
+        gauges,
+        relay,
+        started,
+        metrics: metrics.clone(),
+    });
+    if let Some(m) = metrics {
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(Duration::from_secs(10)).await;
+                m.run_upkeep();
+            }
+        });
+    }
+
+    let api = axum::Router::new()
+        .route("/ws", get(ws::handler))
+        .route("/api/rooms", post(api::create_room))
+        .route("/api/rooms/{room}", get(api::room_info))
+        .route("/api/ice", get(api::ice))
+        .route("/metrics", get(api::metrics))
+        .route("/healthz", get(http::healthz::<state::AppState>));
+    #[cfg(feature = "test-hooks")]
+    let api = {
+        tracing::warn!("test hooks are compiled in: never run this build in production");
+        api.merge(debug::routes())
+    };
+    let router = api
+        .with_state(st)
         .merge(http::static_router(cfg.web_root.clone()))
         .layer(axum::middleware::from_fn(http::security_headers));
-    let listener = match tokio::net::TcpListener::bind(&cfg.http_listen).await {
-        Ok(l) => l,
-        Err(e) => {
-            eprintln!("cannot listen on {}: {e}", cfg.http_listen);
-            std::process::exit(1);
+
+    let listener = tokio::net::TcpListener::bind(&cfg.http_listen)
+        .await
+        .map_err(|e| format!("cannot listen on {}: {e}", cfg.http_listen))?;
+    tracing::info!(listen = %cfg.http_listen, epoch = %epoch, build = http::BUILD, relay = relay_mode, "wtg-live-server started");
+
+    let retry_ms = cfg.shutdown_retry_ms;
+    let shutdown = async move {
+        wait_for_signal().await;
+        tracing::info!("shutting down: telling clients to come back");
+        let (tx, rx) = oneshot::channel();
+        if ctl_tx.send(control::Req::Shutdown { retry_ms, reply: tx }).await.is_ok() {
+            let _ = rx.await;
         }
+        // Give the socket tasks a moment to flush `going_away`.
+        tokio::time::sleep(Duration::from_millis(200)).await;
     };
-    tracing::info!(listen = %cfg.http_listen, "wtg-live-server started");
-    if let Err(e) = axum::serve(listener, router).await {
-        eprintln!("server error: {e}");
+    let serve = axum::serve(listener, router.into_make_service_with_connect_info::<SocketAddr>())
+        .with_graceful_shutdown(shutdown);
+    // Open WebSockets would keep graceful shutdown waiting forever: stop after a short grace.
+    tokio::select! {
+        r = serve => r.map_err(|e| format!("server error: {e}"))?,
+        _ = async {
+            let _ = actor_task.await;
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        } => {}
+    }
+    tracing::info!("stopped");
+    Ok(())
+}
+
+async fn wait_for_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = term.recv() => {}
+                    _ = tokio::signal::ctrl_c() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }

@@ -3,6 +3,6 @@
   "private": true,
   "description": "Browser end-to-end tests. Uses the preinstalled Playwright library (require('playwright')) and node:test.",
   "scripts": {
-    "test": "node --test --test-concurrency=1 --test-reporter=spec *.test.cjs"
+    "test": "node --experimental-strip-types --no-warnings --test --test-concurrency=1 --test-reporter=spec *.test.cjs"
   }
 }

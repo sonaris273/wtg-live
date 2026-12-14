@@ -6,7 +6,6 @@ use axum::extract::State;
 use axum::http::{HeaderName, HeaderValue, Request, Response, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::IntoResponse;
-use axum::routing::get;
 use std::path::PathBuf;
 use std::sync::Arc;
 use tower_http::services::{ServeDir, ServeFile};
@@ -81,8 +80,4 @@ pub trait HealthSource: Send + Sync + 'static {
     fn rooms(&self) -> u64;
     fn participants(&self) -> u64;
     fn uptime_secs(&self) -> u64;
-}
-
-pub fn health_route<S: HealthSource>() -> Router<Arc<S>> {
-    Router::new().route("/healthz", get(healthz::<S>))
 }

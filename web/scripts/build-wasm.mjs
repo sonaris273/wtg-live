@@ -1,0 +1,24 @@
+// Builds the engine (crates/core) to WASM and generates the JS bindings into src/wasm/pkg.
+// Needs: rustup target wasm32-unknown-unknown, wasm-bindgen-cli 0.2.130 (same as the crate),
+// binaryen (devDependency) for wasm-opt.
+import { execFileSync } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const web = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(web, '..');
+const out = join(web, 'src', 'wasm', 'pkg');
+const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', cwd: root, ...opts });
+
+run('cargo', ['build', '-p', 'wtg-core', '--features', 'wasm', '--target', 'wasm32-unknown-unknown', '--profile', 'wasm']);
+const wasm = join(root, 'target', 'wasm32-unknown-unknown', 'wasm', 'wtg_core.wasm');
+run('wasm-bindgen', ['--target', 'web', '--out-dir', out, wasm]);
+const bg = join(out, 'wtg_core_bg.wasm');
+const opt = join(web, 'node_modules', '.bin', 'wasm-opt');
+if (existsSync(opt)) {
+  run(opt, ['-Oz', '--strip-debug', '--strip-producers', '--enable-bulk-memory', '--enable-nontrapping-float-to-int', '--enable-sign-ext', '--enable-mutable-globals', bg, '-o', bg]);
+} else {
+  console.warn('wasm-opt not found (npm install in web/): skipping size optimisation');
+}
+console.log(`engine wasm: ${statSync(bg).size} bytes`);
