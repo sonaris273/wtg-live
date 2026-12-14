@@ -10,6 +10,12 @@ use tokio::sync::mpsc;
 use wtg_room::{MediaCmd, MediaEvent};
 use wtg_sfu::{Out, Sfu, SfuConfig};
 
+/// Test hook messages (`POST /debug/impair`); nothing in production builds.
+#[cfg(feature = "test-hooks")]
+pub type TestMsg = (wtg_proto::Pid, wtg_sfu::impair::Impairment);
+#[cfg(not(feature = "test-hooks"))]
+pub type TestMsg = ();
+
 /// Capacity of the control → media command queue.
 pub const MEDIA_QUEUE: usize = 4096;
 
@@ -46,7 +52,12 @@ impl Media {
         self.public.iter().find(|a| a.is_ipv4() == source.is_ipv4()).or(self.public.first()).copied().unwrap_or(*source)
     }
 
-    pub async fn run(mut self, mut cmds: mpsc::Receiver<MediaCmd>, ctl: mpsc::Sender<Req>) {
+    pub async fn run(
+        mut self,
+        mut cmds: mpsc::Receiver<MediaCmd>,
+        ctl: mpsc::Sender<Req>,
+        mut test: Option<mpsc::Receiver<TestMsg>>,
+    ) {
         let mut buf = vec![0u8; 2048];
         loop {
             let deadline = self.sfu.next_timeout().unwrap_or_else(|| Instant::now() + Duration::from_millis(100));
@@ -80,6 +91,9 @@ impl Media {
                     }
                     None => return,
                 },
+                Some(msg) = async { match test.as_mut() { Some(rx) => rx.recv().await, None => std::future::pending().await } } => {
+                    self.test(msg);
+                }
                 _ = sleep => {
                     self.sfu.handle_timeout(Instant::now());
                     self.flush(&ctl).await;
@@ -88,6 +102,15 @@ impl Media {
             }
         }
     }
+
+    #[cfg(feature = "test-hooks")]
+    fn test(&mut self, (pid, imp): TestMsg) {
+        tracing::info!(%pid, ?imp, "impairment set");
+        self.sfu.impair(pid, imp);
+    }
+
+    #[cfg(not(feature = "test-hooks"))]
+    fn test(&mut self, _: TestMsg) {}
 
     async fn flush(&mut self, ctl: &mpsc::Sender<Req>) {
         while let Some(o) = self.sfu.poll() {

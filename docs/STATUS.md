@@ -88,9 +88,30 @@ Done but unverified:
 Open (planned for M3): simulcast and layer selection, RTP-level forwarding, RED, BWE allocation and
 `publish`, impairment simulator, batched socket syscalls.
 
-## M3 — Quality and recovery
+## M3 — Quality and recovery (in progress)
 
-Not started.
+Done and verified so far (`cargo test -p wtg-sfu` → 18 pass; e2e commands below):
+- Impairment simulator (`test-hooks`): per participant and direction loss (random and burst), delay,
+  jitter, rate cap with queue, blackhole; `POST /debug/impair`.
+- Simulcast: the camera sends `q`/`h`/`f` (VP8, `L1T3`); the SFU picks per receive slot the smallest layer
+  that covers the reported tile, capped by the subscriber's downlink estimate (`str0m` send-side BWE with
+  probing); switches at the new layer's keyframe and cuts the old layer to its base frame rate meanwhile;
+  allocation audio first, lowest step for every visible tile, then upgrades speaker first; video paused
+  and `conn: weak` when even the lowest step does not fit. Unit tests for the allocation (`alloc.rs`),
+  in-memory simulcast tests (layer follows tile size, publish pauses unused layers, timestamps continuous
+  across a layer switch, hidden tile gets no video).
+- `publish` control: the client applies the server's layer choice (`peer.ts`).
+- RED towards subscribers (distances 1 and 2), on at every rate; RED listed first for the microphone in the
+  answer.
+- Recovery: scenario 7 (5 s blackhole), 7b (15 s, ICE restart), 8 (server restart) pass:
+  `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node --experimental-strip-types --test recovery.test.cjs`.
+- Scenario 10 (downlink cap 300 then 80 kbit/s) passes:
+  `... --test quality.test.cjs`.
+
+Known failing: scenario 9 fails in some runs on the uplink direction at 10 % loss (concealment 0.5–3.7 %
+over 11 runs against the test's 2 % threshold); details in the M3 summary once M3 is closed.
+
+Open: scenario 12 (latency), RTP-level forwarding (see deviations), STATUS summary.
 
 ## M4 — Production
 

@@ -13,6 +13,8 @@ pub struct OfferLayout {
     /// m-lines 2+2i / 3+2i: receive slot i (client receives).
     pub slots: Vec<(Option<Mid>, Option<Mid>)>,
     pub fingerprint: String,
+    /// Simulcast layers the camera offers (`a=rid:<id> send`), in offer order; empty = one layer.
+    pub rids: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -20,6 +22,7 @@ struct Section {
     kind: String,
     mid: Option<String>,
     dir: String,
+    rids: Vec<String>,
 }
 
 fn sections(sdp: &str) -> (Vec<Section>, String) {
@@ -29,10 +32,15 @@ fn sections(sdp: &str) -> (Vec<Section>, String) {
         let line = line.trim_end();
         if let Some(rest) = line.strip_prefix("m=") {
             let kind = rest.split(' ').next().unwrap_or("").to_string();
-            out.push(Section { kind, mid: None, dir: "sendrecv".into() });
+            out.push(Section { kind, mid: None, dir: "sendrecv".into(), rids: vec![] });
         } else if let Some(m) = line.strip_prefix("a=mid:") {
             if let Some(s) = out.last_mut() {
                 s.mid = Some(m.to_string());
+            }
+        } else if let Some(r) = line.strip_prefix("a=rid:") {
+            let mut it = r.split(' ');
+            if let (Some(id), Some("send"), Some(s)) = (it.next(), it.next(), out.last_mut()) {
+                s.rids.push(id.to_string());
             }
         } else if let Some(f) = line.strip_prefix("a=fingerprint:") {
             if fingerprint.is_empty() {
@@ -65,7 +73,8 @@ impl OfferLayout {
             slots.push((a, v));
             i += 2;
         }
-        Some(Self { audio_in, video_in, slots, fingerprint })
+        let rids = secs.get(1).map(|s| s.rids.clone()).unwrap_or_default();
+        Some(Self { audio_in, video_in, slots, fingerprint, rids })
     }
 
     fn slot_of(&self, mid: &str) -> Option<usize> {
@@ -116,6 +125,58 @@ pub fn group_slots(answer: &str, layout: &OfferLayout) -> String {
             }
             None => out.push_str(line),
         }
+    }
+    out
+}
+
+/// Lists RED first on the microphone m-line of the answer. The browser sends with the first codec of the
+/// answer, so its uplink audio then carries the previous frame as redundancy, and the SFU recovers
+/// uplink losses before forwarding (spec 9.3). Without RED in the answer nothing changes.
+pub fn prefer_red_uplink(answer: &str, layout: &OfferLayout) -> String {
+    let Some(mic) = layout.audio_in else { return answer.to_string() };
+    // Find the microphone section and its RED payload type.
+    let mut sec_of_mic = None;
+    let mut red_pt = None;
+    let mut sec: Option<usize> = None;
+    for line in answer.lines() {
+        let line = line.trim_end();
+        if line.starts_with("m=") {
+            sec = Some(sec.map_or(0, |s| s + 1));
+        } else if let Some(m) = line.strip_prefix("a=mid:")
+            && Mid::from(m) == mic
+        {
+            sec_of_mic = sec;
+        } else if let Some(r) = line.strip_prefix("a=rtpmap:")
+            && sec.is_some()
+            && sec == sec_of_mic
+            && let Some((pt, codec)) = r.split_once(' ')
+            && codec.to_ascii_lowercase().starts_with("red/")
+        {
+            red_pt = Some(pt.to_string());
+        }
+    }
+    let (Some(target), Some(red)) = (sec_of_mic, red_pt) else { return answer.to_string() };
+    let mut out = String::with_capacity(answer.len());
+    let mut sec: Option<usize> = None;
+    for line in answer.split_inclusive('\n') {
+        if line.starts_with("m=") {
+            sec = Some(sec.map_or(0, |s| s + 1));
+            if sec == Some(target) {
+                let body = line.trim_end_matches(['\r', '\n']);
+                let eol = &line[body.len()..];
+                let parts: Vec<&str> = body.split(' ').collect();
+                if parts.len() > 3 {
+                    let mut fmts: Vec<&str> = parts[3..].to_vec();
+                    if let Some(i) = fmts.iter().position(|f| *f == red) {
+                        let r = fmts.remove(i);
+                        fmts.insert(0, r);
+                    }
+                    out.push_str(&format!("{} {}{eol}", parts[..3].join(" "), fmts.join(" ")));
+                    continue;
+                }
+            }
+        }
+        out.push_str(line);
     }
     out
 }

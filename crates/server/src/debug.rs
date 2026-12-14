@@ -24,6 +24,28 @@ pub async fn kick(State(st): State<Arc<AppState>>, Json(req): Json<KickReq>) -> 
     Json(serde_json::json!({ "kicked": n })).into_response()
 }
 
+#[derive(Deserialize)]
+pub struct ImpairReq {
+    pub pid: String,
+    #[serde(flatten)]
+    pub imp: wtg_sfu::impair::Impairment,
+}
+
+/// `POST /debug/impair {"pid", "up": {...}, "down": {...}}`: network impairment for one participant
+/// (spec 9.6). An empty rule clears that direction.
+pub async fn impair(State(st): State<Arc<AppState>>, Json(req): Json<ImpairReq>) -> Response {
+    let Some(pid) = wtg_proto::Pid::parse(&req.pid) else {
+        return (axum::http::StatusCode::BAD_REQUEST, "bad pid").into_response();
+    };
+    let Some(tx) = &st.media_test else {
+        return (axum::http::StatusCode::CONFLICT, "no media plane").into_response();
+    };
+    let ok = tx.send((pid, req.imp)).await.is_ok();
+    Json(serde_json::json!({ "ok": ok })).into_response()
+}
+
 pub fn routes() -> axum::Router<Arc<AppState>> {
-    axum::Router::new().route("/debug/kick", axum::routing::post(kick))
+    axum::Router::new()
+        .route("/debug/kick", axum::routing::post(kick))
+        .route("/debug/impair", axum::routing::post(impair))
 }

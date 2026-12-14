@@ -6,13 +6,14 @@ license.workspace = true
 publish.workspace = true
 
 [features]
-test-hooks = []
+test-hooks = ["dep:serde"]
 
 [dependencies]
 wtg-proto.workspace = true
 wtg-room.workspace = true
 str0m.workspace = true
 tracing.workspace = true
+serde = { workspace = true, optional = true }
 
 [lints]
 workspace = true

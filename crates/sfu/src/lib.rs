@@ -1,10 +1,14 @@
 //! The SFU logic (spec 9), sans-IO: one `str0m::Rtc` per participant, receive-slot binding, frame-level
-//! forwarding with timestamp continuity per slot, keyframe coalescing and speaker detection.
+//! forwarding with timestamp continuity per slot, simulcast layer selection and downlink allocation,
+//! publish control, keyframe coalescing and speaker detection.
 //!
 //! The driver (`wtg-server`) feeds packets, timeouts and control commands in and sends the transmits
 //! out. Nothing here touches a socket or reads the clock.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+pub mod alloc;
+#[cfg(feature = "test-hooks")]
+pub mod impair;
 mod sdp;
 #[cfg(test)]
 mod tests;
@@ -14,11 +18,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use str0m::bwe::{Bitrate, BweKind};
 use str0m::crypto::CryptoProvider;
-use str0m::media::{Frequency, KeyframeRequestKind, MediaData, MediaTime, Mid};
+use str0m::format::CodecExtra;
+use str0m::media::{Frequency, KeyframeRequestKind, MediaData, MediaTime, Mid, Rid};
 use str0m::net::{Protocol, Receive};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
-use wtg_proto::{Pid, RoomId, SlotBinding, Speaker};
+use wtg_proto::{ConnState, LayerCtl, Pid, RoomId, SlotBinding, Speaker, Tile};
 use wtg_room::{MediaCmd, MediaEvent};
 
 pub use sdp::OfferLayout;
@@ -29,6 +35,45 @@ const KEYFRAME_COALESCE: Duration = Duration::from_millis(500);
 const SPEAKERS_EVERY: Duration = Duration::from_millis(200);
 /// A transport that has not connected (or lost ICE) for this long is dropped.
 const DEAD_AFTER: Duration = Duration::from_secs(60);
+/// Downlink allocation and publish control run this often (and on every rebind or layout change).
+const ALLOCATE_EVERY: Duration = Duration::from_millis(500);
+/// Server-side numbers for the presenter overlay are sent this often.
+const QUALITY_EVERY: Duration = Duration::from_secs(2);
+/// The downlink estimator starts here before feedback arrives.
+const BWE_INITIAL_KBPS: u64 = 1_000;
+/// Share of the downlink estimate the allocation may plan with; the rest absorbs estimate noise.
+const BUDGET_SHARE: f64 = 0.85;
+/// Bit/s one forwarded audio stream costs on the wire with RED (two redundant frames). RED stays on at
+/// every rate (spec 11.3): measured at an 80 kbit/s cap it recovers the queue's losses (scenario 10).
+const AUDIO_COST: f64 = 110_000.0;
+/// A layer the publisher was asked for but does not send after this long counts as failed (the browser
+/// suspends layers its uplink cannot carry) and is tried again after `LAYER_RETRY`.
+const LAYER_GRACE: Duration = Duration::from_secs(2);
+const LAYER_RETRY: Duration = Duration::from_secs(10);
+/// No packet from a participant for this long is an outage: the allocation freezes, and when packets
+/// return the downlink estimator restarts from the estimate before the outage.
+const OUTAGE_AFTER: Duration = Duration::from_secs(1);
+/// While the downlink estimate holds video back, a probe for more is re-armed this often.
+const PROBE_EVERY: Duration = Duration::from_secs(4);
+/// Simulcast layer names in quality order (spec 9.4); other rids sort after these in offer order.
+const RID_ORDER: [&str; 3] = ["q", "h", "f"];
+/// Nominal bitrate per rid (spec 9.4), used until the layer's real rate has been measured.
+fn nominal_rate(rid: Option<&Rid>) -> u64 {
+    match rid.map(|r| &**r) {
+        Some("q") => 150_000,
+        Some("h") => 500_000,
+        Some("f") => 1_700_000,
+        _ => 800_000,
+    }
+}
+/// Pixel height of each rid at a 720p capture, for choosing the smallest layer that covers a tile.
+fn layer_height(rid: Option<&Rid>) -> u32 {
+    match rid.map(|r| &**r) {
+        Some("q") => 180,
+        Some("h") => 360,
+        _ => 720,
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SfuConfig {
@@ -67,8 +112,15 @@ struct Slot {
     audio: Option<Mid>,
     video: Option<Mid>,
     source: Option<Pid>,
-    /// Video of a newly bound source is held back until its first keyframe.
-    wait_keyframe: bool,
+    /// Spatial layer of the source being forwarded now; `None` until a keyframe of `want` arrived.
+    cur: Option<usize>,
+    /// Layer the allocation chose; `None` pauses video on this slot. A switch happens at a keyframe of
+    /// the new layer; until then the old one keeps flowing.
+    want: Option<usize>,
+    /// Highest temporal layer forwarded (2 = all).
+    max_tl: u8,
+    /// Step allocated last, for hysteresis.
+    step: Option<alloc::Step>,
     audio_ts: Continuity,
     video_ts: Continuity,
 }
@@ -76,16 +128,17 @@ struct Slot {
 /// Keeps the outgoing RTP timestamps of one m-line continuous across source changes (spec 9.2).
 #[derive(Debug, Default)]
 struct Continuity {
-    source: Option<Pid>,
+    /// Source participant and spatial layer the offset belongs to.
+    source: Option<(Pid, usize)>,
     offset: i64,
     last_out: Option<(u64, Instant)>,
 }
 
 impl Continuity {
-    fn map(&mut self, source: &Pid, t: MediaTime, now: Instant) -> MediaTime {
+    fn map(&mut self, source: &Pid, layer: usize, t: MediaTime, now: Instant) -> MediaTime {
         let freq = t.frequency();
-        if self.source.as_ref() != Some(source) {
-            self.source = Some(source.clone());
+        if self.source.as_ref().is_none_or(|(p, l)| p != source || *l != layer) {
+            self.source = Some((source.clone(), layer));
             self.offset = match self.last_out {
                 // Continue from the last timestamp sent, advanced by the wall-clock gap.
                 Some((last, at)) => {
@@ -112,10 +165,152 @@ struct Peer {
     created: Instant,
     connected: bool,
     lost_since: Option<Instant>,
-    last_keyframe_req: Option<Instant>,
+    /// Last keyframe request per spatial layer of this publisher.
+    keyframe_req: BTreeMap<usize, Instant>,
     /// Smoothed audio level in dBov (-127..0) for speaker detection.
     level: f32,
     level_at: Option<Instant>,
+    /// As a publisher: simulcast layers, lowest first (empty: one layer), and their measured rates.
+    rids: Vec<Rid>,
+    meters: Vec<Meter>,
+    /// Whether the camera sends VP8 temporal layers (seen a frame with a layer index above 0).
+    temporal: bool,
+    /// Last `publish` sent to this publisher (active flag per layer).
+    published: Option<Vec<bool>>,
+    /// Per layer: since when it is switched on, and when it last failed to arrive.
+    on_at: Vec<Option<Instant>>,
+    failed_at: Vec<Option<Instant>>,
+    /// Last packet from this participant, recent estimates, and the estimate to restart from after an
+    /// outage.
+    last_rx: Instant,
+    est_hist: VecDeque<u64>,
+    outage_est: Option<u64>,
+    /// Last re-armed probe while the estimate holds video back.
+    probe_at: Option<Instant>,
+    /// Bytes sent to this participant, and the estimate the allocation last used.
+    sent: Meter,
+    usable_est: u64,
+    /// As a subscriber: downlink estimate in bit/s, tile height per source, starved state.
+    estimate: Option<u64>,
+    tiles: BTreeMap<Pid, u32>,
+    weak: bool,
+    /// Since when the allocation has not starved (recovery from `weak` needs 2 s of it).
+    ok_since: Option<Instant>,
+    quality_at: Option<Instant>,
+}
+
+/// Incoming bitrate of one layer.
+#[derive(Debug, Default, Clone)]
+struct Meter {
+    bytes: u64,
+    rate: Option<f64>,
+    seen: Option<Instant>,
+}
+
+impl Meter {
+    fn add(&mut self, now: Instant, len: usize) {
+        // Payload plus about 50 bytes of IP, UDP, RTP and SRTP per packet of ~1100 bytes.
+        self.bytes += len as u64 + 50 * (len as u64).div_ceil(1100);
+        self.seen = Some(now);
+    }
+
+    fn tick(&mut self, now: Instant, dt: Duration) {
+        if self.seen.is_none_or(|t| now.saturating_duration_since(t) > Duration::from_secs(2)) {
+            self.rate = None;
+            self.seen = None;
+        } else if dt > Duration::ZERO {
+            let r = self.bytes as f64 * 8.0 / dt.as_secs_f64();
+            self.rate = Some(self.rate.map_or(r, |old| 0.5 * old + 0.5 * r));
+        }
+        self.bytes = 0;
+    }
+}
+
+impl Peer {
+    /// Spatial layer index of a received video frame; `None` for an rid not in the offer.
+    fn layer_of(&self, rid: Option<Rid>) -> Option<usize> {
+        if self.rids.is_empty() {
+            return Some(0);
+        }
+        rid.and_then(|r| self.rids.iter().position(|x| *x == r))
+    }
+
+    fn layer_count(&self) -> usize {
+        self.rids.len().max(1)
+    }
+
+    fn rid(&self, layer: usize) -> Option<Rid> {
+        self.rids.get(layer).copied()
+    }
+
+    /// Bitrate per layer for the allocation. A camera that sends nothing at all (off) costs nothing,
+    /// so its slot stays ready for the first frame.
+    fn rates(&self) -> Vec<u64> {
+        if self.meters.iter().all(|m| m.seen.is_none() && m.rate.is_none()) {
+            return vec![0; self.layer_count()];
+        }
+        (0..self.layer_count())
+            .map(|l| {
+                let nominal = nominal_rate(self.rid(l).as_ref());
+                // A measured rate, but never far below nominal: a layer that just started is ramping up.
+                self.meters.get(l).and_then(|m| m.rate).map_or(nominal, |r| (r as u64).max(nominal / 3))
+            })
+            .collect()
+    }
+
+    /// Smallest layer whose height covers a tile `h` device pixels tall (spec 9.4).
+    fn layer_for_height(&self, h: Option<u32>) -> usize {
+        let top = self.layer_count() - 1;
+        let Some(h) = h else { return top };
+        // A layer covers a tile up to 25 % larger than itself.
+        (0..=top).find(|&l| layer_height(self.rid(l).as_ref()) * 5 / 4 >= h).unwrap_or(top)
+    }
+
+    /// Highest layer that is not known to be failing (the lowest always counts as available).
+    fn top_available(&self, now: Instant) -> usize {
+        (1..self.layer_count())
+            .rev()
+            .find(|&l| {
+                self.failed_at.get(l).copied().flatten().is_none_or(|t| now.saturating_duration_since(t) > LAYER_RETRY)
+            })
+            .unwrap_or(0)
+    }
+
+    /// Marks layers that were requested but do not arrive as failed, and clears layers that arrive.
+    fn check_layers(&mut self, now: Instant) -> bool {
+        let recent = |m: &Meter| m.seen.is_some_and(|t| now.saturating_duration_since(t) < Duration::from_millis(1500));
+        // Only while the camera sends at all (the lowest layer is always on).
+        let sending = self.meters.first().is_some_and(recent);
+        let mut changed = false;
+        for l in 1..self.layer_count() {
+            let arrives = self.meters.get(l).is_some_and(recent);
+            let failed = self.failed_at.get(l).copied().flatten();
+            let on_long =
+                self.on_at.get(l).copied().flatten().is_some_and(|t| now.saturating_duration_since(t) > LAYER_GRACE);
+            let next = if arrives {
+                None
+            } else if sending && on_long && failed.is_none_or(|t| now.saturating_duration_since(t) > LAYER_RETRY) {
+                Some(now)
+            } else {
+                failed
+            };
+            if next != failed {
+                changed = true;
+                if let Some(x) = self.failed_at.get_mut(l) {
+                    *x = next;
+                }
+            }
+        }
+        changed
+    }
+
+    fn layer_name(&self, layer: usize) -> String {
+        self.rid(layer).map_or_else(|| "1".to_string(), |r| r.to_string())
+    }
+}
+
+fn rid_rank(r: &str) -> usize {
+    RID_ORDER.iter().position(|x| *x == r).unwrap_or(RID_ORDER.len())
 }
 
 /// Per-room speaker state for change detection.
@@ -134,13 +329,44 @@ pub struct Sfu {
     rooms: BTreeMap<RoomId, RoomState>,
     /// Last source address per participant: the fast path of the demultiplexer.
     by_addr: BTreeMap<SocketAddr, Pid>,
-    out: VecDeque<Out>,
+    out: Egress,
     pub counters: Counters,
+    alloc_at: Option<Instant>,
+    #[cfg(feature = "test-hooks")]
+    held_in: impair::Held<(Pid, SocketAddr, SocketAddr, Vec<u8>)>,
+}
+
+/// Outgoing datagrams and events. With `test-hooks`, datagrams pass the impairment simulator.
+#[derive(Default)]
+struct Egress {
+    q: VecDeque<Out>,
+    #[cfg(feature = "test-hooks")]
+    imp: impair::Impairments,
+    #[cfg(feature = "test-hooks")]
+    held: impair::Held<Transmit>,
+}
+
+impl Egress {
+    fn event(&mut self, e: MediaEvent) {
+        self.q.push_back(Out::Event(e));
+    }
+
+    #[cfg_attr(not(feature = "test-hooks"), allow(unused_variables))]
+    fn transmit(&mut self, now: Instant, pid: &Pid, t: Transmit) {
+        #[cfg(feature = "test-hooks")]
+        match self.imp.judge(pid, impair::Dir::Down, now, t.data.len()) {
+            impair::Verdict::Drop => return,
+            impair::Verdict::Delay(at) => return self.held.push(at, t),
+            impair::Verdict::Pass => {}
+        }
+        self.q.push_back(Out::Transmit(t));
+    }
 }
 
 enum Work {
     Forward(Pid, Box<MediaData>),
-    Keyframe(Pid),
+    /// Ask a publisher for a keyframe of one spatial layer, or of every layer (`None`).
+    Keyframe(Pid, Option<usize>),
 }
 
 impl Sfu {
@@ -152,19 +378,36 @@ impl Sfu {
             admitted: BTreeMap::new(),
             rooms: BTreeMap::new(),
             by_addr: BTreeMap::new(),
-            out: VecDeque::new(),
+            out: Egress::default(),
             counters: Counters::default(),
+            alloc_at: None,
+            #[cfg(feature = "test-hooks")]
+            held_in: impair::Held::default(),
         }
     }
 
     /// The next output, if any. Call until `None` after every `handle_*`.
     pub fn poll(&mut self) -> Option<Out> {
-        self.out.pop_front()
+        self.out.q.pop_front()
     }
 
     /// Earliest time `handle_timeout` must be called.
     pub fn next_timeout(&self) -> Option<Instant> {
-        self.peers.values().map(|p| p.timeout).min()
+        let t = self.peers.values().map(|p| p.timeout).min();
+        #[cfg(feature = "test-hooks")]
+        let t = [t, self.held_in.next(), self.out.held.next()].into_iter().flatten().min();
+        t
+    }
+
+    /// Test hook: impair the network of one participant (spec 9.6).
+    #[cfg(feature = "test-hooks")]
+    pub fn impair(&mut self, pid: Pid, imp: impair::Impairment) {
+        self.out.imp.set(pid, imp);
+    }
+
+    #[cfg(feature = "test-hooks")]
+    pub fn impair_clear(&mut self) {
+        self.out.imp.clear();
     }
 
     pub fn peer_count(&self) -> usize {
@@ -178,7 +421,7 @@ impl Sfu {
             MediaCmd::Join { room, pid } => {
                 self.admitted.entry(room.clone()).or_default().insert(pid.clone());
                 self.rebind_room(now, &room);
-                self.request_keyframe(now, &pid, true);
+                self.request_keyframe(now, &pid, None, true);
             }
             MediaCmd::Leave { pid } => {
                 if let Some(room) = self.room_of_admitted(&pid) {
@@ -189,8 +432,11 @@ impl Sfu {
                 }
             }
             MediaCmd::Drop { pid } => self.drop_peer(now, &pid),
-            MediaCmd::Layout { .. } => {
-                // Layer selection uses the tile sizes from M3 on (simulcast); single-layer video ignores them.
+            MediaCmd::Layout { pid, tiles } => {
+                if let Some(p) = self.peers.get_mut(&pid) {
+                    p.tiles = tiles.into_iter().map(|Tile { pid, h, .. }| (pid, h)).collect();
+                    self.allocate(now, &pid);
+                }
             }
         }
     }
@@ -218,10 +464,29 @@ impl Sfu {
             self.counters.unmatched_in += 1;
             return;
         };
-        if let Some(p) = self.peers.get_mut(&pid)
-            && let Err(e) = p.rtc.handle_input(input)
-        {
-            tracing::debug!(%pid, "rtc input error: {e}");
+        #[cfg(feature = "test-hooks")]
+        match self.out.imp.judge(&pid, impair::Dir::Up, now, data.len()) {
+            impair::Verdict::Drop => return,
+            impair::Verdict::Delay(at) => return self.held_in.push(at, (pid, source, destination, data.to_vec())),
+            impair::Verdict::Pass => {}
+        }
+        self.deliver(now, &pid, input);
+    }
+
+    fn deliver(&mut self, now: Instant, pid: &Pid, input: Input) {
+        let pid = pid.clone();
+        if let Some(p) = self.peers.get_mut(&pid) {
+            if let Some(est) = p.outage_est.take() {
+                // Back after an outage: the estimator lost its feedback during the outage and would
+                // start from almost nothing; restart it from where it was.
+                tracing::info!(%pid, est, "media back after an outage; downlink estimate restored");
+                p.rtc.bwe().reset(Bitrate::bps(est));
+                p.estimate = Some(est);
+            }
+            p.last_rx = now;
+            if let Err(e) = p.rtc.handle_input(input) {
+                tracing::debug!(%pid, "rtc input error: {e}");
+            }
         }
         let mut work = VecDeque::new();
         self.drain(now, &pid, &mut work);
@@ -230,6 +495,18 @@ impl Sfu {
 
     /// Timers: drives every transport whose deadline has passed, publishes speakers, drops dead peers.
     pub fn handle_timeout(&mut self, now: Instant) {
+        #[cfg(feature = "test-hooks")]
+        {
+            while let Some(t) = self.out.held.pop_due(now) {
+                self.out.q.push_back(Out::Transmit(t));
+            }
+            while let Some((pid, source, destination, data)) = self.held_in.pop_due(now) {
+                if let Ok(contents) = data.as_slice().try_into() {
+                    let input = Input::Receive(now, Receive { proto: Protocol::Udp, source, destination, contents });
+                    self.deliver(now, &pid, input);
+                }
+            }
+        }
         let due: Vec<Pid> = self.peers.iter().filter(|(_, p)| p.timeout <= now).map(|(k, _)| k.clone()).collect();
         let mut work = VecDeque::new();
         for pid in due {
@@ -242,6 +519,27 @@ impl Sfu {
         }
         self.run(now, work);
         self.speakers(now);
+        if self.alloc_at.is_none_or(|t| now.saturating_duration_since(t) >= ALLOCATE_EVERY) {
+            let dt = self.alloc_at.map_or(Duration::ZERO, |t| now.saturating_duration_since(t));
+            self.alloc_at = Some(now);
+            for (pid, p) in self.peers.iter_mut() {
+                for m in &mut p.meters {
+                    m.tick(now, dt);
+                }
+                p.sent.tick(now, dt);
+                if p.check_layers(now) {
+                    tracing::info!(%pid, failed = ?p.failed_at.iter().map(Option::is_some).collect::<Vec<_>>(), "layers");
+                }
+            }
+            let pids: Vec<Pid> = self.peers.keys().cloned().collect();
+            for pid in &pids {
+                self.allocate(now, pid);
+            }
+            for pid in &pids {
+                self.publish(now, pid);
+                self.quality(now, pid);
+            }
+        }
         let dead: Vec<Pid> = self
             .peers
             .iter()
@@ -273,8 +571,15 @@ impl Sfu {
                 .set_ice_lite(true)
                 .set_crypto_provider(self.crypto.clone())
                 .clear_codecs()
-                .enable_opus(true, false)
+                // RED (RFC 2198) on audio: received RED is unwrapped by str0m and used to recover
+                // losses; towards receivers that negotiated it, two levels of redundancy are sent
+                // (spec 9.3, 11.3).
+                .enable_opus(true, true)
+                .set_red_distances(&[1, 2])
                 .enable_vp8(true)
+                // Send-side estimation of the downlink, fed by the client's transport-wide feedback,
+                // with probing towards the rate the allocation wants (spec 9.5).
+                .enable_bwe(Some(Bitrate::kbps(BWE_INITIAL_KBPS)))
                 .build(now);
             for addr in &self.cfg.candidates {
                 if let Ok(c) = Candidate::host(*addr, "udp") {
@@ -295,9 +600,26 @@ impl Sfu {
                     created: now,
                     connected: false,
                     lost_since: None,
-                    last_keyframe_req: None,
+                    keyframe_req: BTreeMap::new(),
                     level: -127.0,
                     level_at: None,
+                    rids: vec![],
+                    meters: vec![Meter::default()],
+                    temporal: false,
+                    published: None,
+                    on_at: vec![Some(now)],
+                    failed_at: vec![None],
+                    last_rx: now,
+                    est_hist: VecDeque::new(),
+                    outage_est: None,
+                    probe_at: None,
+                    sent: Meter::default(),
+                    usable_est: BWE_INITIAL_KBPS * 1000,
+                    estimate: None,
+                    tiles: BTreeMap::new(),
+                    weak: false,
+                    ok_since: None,
+                    quality_at: None,
                 },
             );
         }
@@ -319,6 +641,18 @@ impl Sfu {
         // The m-line layout is fixed by the client (spec 9.2).
         p.audio_in = layout.audio_in;
         p.video_in = layout.video_in;
+        let mut rids = layout.rids.clone();
+        rids.sort_by_key(|r| rid_rank(r));
+        let rids: Vec<Rid> = rids.iter().map(|r| Rid::from(r.as_str())).collect();
+        if rids != p.rids {
+            let n = rids.len().max(1);
+            p.meters = vec![Meter::default(); n];
+            p.published = None;
+            // The browser starts with every layer on.
+            p.on_at = vec![Some(now); n];
+            p.failed_at = vec![None; n];
+            p.rids = rids;
+        }
         for (i, (a, v)) in layout.slots.iter().enumerate() {
             if p.slots.len() <= i {
                 p.slots.push(Slot::default());
@@ -328,8 +662,8 @@ impl Sfu {
                 s.video = *v;
             }
         }
-        let text = sdp::group_slots(&answer.to_sdp_string(), &layout);
-        self.out.push_back(Out::Event(MediaEvent::Answer { pid: pid.clone(), sdp: text, r#gen }));
+        let text = sdp::prefer_red_uplink(&sdp::group_slots(&answer.to_sdp_string(), &layout), &layout);
+        self.out.event(MediaEvent::Answer { pid: pid.clone(), sdp: text, r#gen });
         let mut work = VecDeque::new();
         self.drain(now, &pid, &mut work);
         self.run(now, work);
@@ -345,11 +679,15 @@ impl Sfu {
                     p.timeout = t;
                     break;
                 }
-                Ok(Output::Transmit(t)) => self.out.push_back(Out::Transmit(Transmit {
-                    source: t.source,
-                    destination: t.destination,
-                    data: t.contents.to_vec(),
-                })),
+                Ok(Output::Transmit(t)) => {
+                    p.sent.bytes += t.contents.len() as u64;
+                    p.sent.seen = Some(now);
+                    self.out.transmit(
+                        now,
+                        pid,
+                        Transmit { source: t.source, destination: t.destination, data: t.contents.to_vec() },
+                    )
+                }
                 Ok(Output::Event(e)) => match e {
                     Event::IceConnectionStateChange(s) => {
                         tracing::debug!(%pid, "ice {s:?}");
@@ -365,7 +703,10 @@ impl Sfu {
                         p.connected = true;
                         p.lost_since = None;
                         tracing::info!(%pid, "media transport connected");
-                        work.push_back(Work::Keyframe(pid.clone()));
+                        work.push_back(Work::Keyframe(pid.clone(), None));
+                    }
+                    Event::EgressBitrateEstimate(BweKind::Twcc { estimate, .. }) => {
+                        p.estimate = Some(estimate.as_u64());
                     }
                     Event::MediaData(d) => {
                         self.counters.frames_in += 1;
@@ -377,17 +718,28 @@ impl Sfu {
                             p.level = if db > p.level { 0.5 * p.level + 0.5 * db } else { 0.9 * p.level + 0.1 * db };
                             p.level_at = Some(now);
                         }
-                        if Some(d.mid) == p.video_in && !d.contiguous {
-                            work.push_back(Work::Keyframe(pid.clone()));
+                        if Some(d.mid) == p.video_in {
+                            let layer = p.layer_of(d.rid);
+                            if let Some(m) = layer.and_then(|l| p.meters.get_mut(l)) {
+                                m.add(now, d.data.len());
+                            }
+                            if let CodecExtra::Vp8(x) = d.codec_extra
+                                && x.layer_index > 0
+                            {
+                                p.temporal = true;
+                            }
+                            if !d.contiguous {
+                                work.push_back(Work::Keyframe(pid.clone(), layer));
+                            }
                         }
                         work.push_back(Work::Forward(pid.clone(), Box::new(d)));
                     }
                     Event::KeyframeRequest(r) => {
                         // A receiver asks for a keyframe on one of its slots: ask the source.
-                        if let Some(src) =
-                            p.slots.iter().find(|s| s.video == Some(r.mid)).and_then(|s| s.source.clone())
+                        if let Some(s) = p.slots.iter().find(|s| s.video == Some(r.mid))
+                            && let Some(src) = s.source.clone()
                         {
-                            work.push_back(Work::Keyframe(src));
+                            work.push_back(Work::Keyframe(src, s.cur.or(s.want)));
                         }
                     }
                     _ => {}
@@ -405,7 +757,7 @@ impl Sfu {
         while let Some(w) = work.pop_front() {
             match w {
                 Work::Forward(src, d) => self.forward(now, &src, &d, &mut work),
-                Work::Keyframe(src) => self.request_keyframe(now, &src, false),
+                Work::Keyframe(src, layer) => self.request_keyframe(now, &src, layer, false),
             }
         }
     }
@@ -422,6 +774,12 @@ impl Sfu {
         if !self.is_admitted(&room, src) {
             return;
         }
+        let layer = if is_video { sp.layer_of(d.rid) } else { Some(0) };
+        let Some(layer) = layer else { return };
+        let tl = match &d.codec_extra {
+            CodecExtra::Vp8(x) => x.layer_index,
+            _ => 0,
+        };
         let receivers: Vec<Pid> = self
             .peers
             .iter()
@@ -438,14 +796,30 @@ impl Sfu {
             let Some(slot) = p.slots.iter_mut().find(|s| s.source.as_ref() == Some(src)) else { continue };
             let (mid, time) = if is_audio {
                 let Some(mid) = slot.audio else { continue };
-                (mid, slot.audio_ts.map(src, d.time, now))
+                (mid, slot.audio_ts.map(src, 0, d.time, now))
             } else {
                 let Some(mid) = slot.video else { continue };
-                if slot.wait_keyframe && !keyframe {
+                let Some(want) = slot.want else {
+                    slot.cur = None;
+                    continue;
+                };
+                // Switch to the wanted layer at its keyframe; until then the current one keeps flowing.
+                if layer == want && slot.cur != Some(want) && keyframe {
+                    slot.cur = Some(want);
+                }
+                if slot.cur != Some(layer) {
+                    if layer == want && !keyframe {
+                        work.push_back(Work::Keyframe(src.clone(), Some(want)));
+                    }
                     continue;
                 }
-                slot.wait_keyframe = false;
-                (mid, slot.video_ts.map(src, d.time, now))
+                // Temporal layers above the allocation are dropped: no keyframe needed (spec 9.4). While a
+                // lower layer waits for its keyframe, the current one is cut to its base frame rate at once.
+                let limit = if slot.cur > slot.want { 0 } else { slot.max_tl };
+                if tl > limit {
+                    continue;
+                }
+                (mid, slot.video_ts.map(src, layer, d.time, now))
             };
             let Some(writer) = p.rtc.writer(mid) else { continue };
             let Some(pt) = writer.match_params(d.params) else { continue };
@@ -466,19 +840,28 @@ impl Sfu {
         }
     }
 
-    fn request_keyframe(&mut self, now: Instant, src: &Pid, force: bool) {
+    /// Asks a publisher for a keyframe of one spatial layer (or all), at most once per layer per 500 ms
+    /// unless `force` (spec 9.4).
+    fn request_keyframe(&mut self, now: Instant, src: &Pid, layer: Option<usize>, force: bool) {
         let Some(p) = self.peers.get_mut(src) else { return };
         let Some(mid) = p.video_in else { return };
         if !p.connected {
             return;
         }
-        if !force && p.last_keyframe_req.is_some_and(|t| now.saturating_duration_since(t) < KEYFRAME_COALESCE) {
-            return;
-        }
-        let Some(mut w) = p.rtc.writer(mid) else { return };
-        if w.request_keyframe(None, KeyframeRequestKind::Pli).is_ok() {
-            p.last_keyframe_req = Some(now);
-            self.counters.keyframe_requests += 1;
+        let layers: Vec<usize> = match layer {
+            Some(l) => vec![l],
+            None => (0..p.layer_count()).collect(),
+        };
+        for l in layers {
+            if !force && p.keyframe_req.get(&l).is_some_and(|t| now.saturating_duration_since(*t) < KEYFRAME_COALESCE) {
+                continue;
+            }
+            let rid = p.rid(l);
+            let Some(mut w) = p.rtc.writer(mid) else { return };
+            if w.request_keyframe(rid, KeyframeRequestKind::Pli).is_ok() {
+                p.keyframe_req.insert(l, now);
+                self.counters.keyframe_requests += 1;
+            }
         }
         // A keyframe request produces only RTCP output.
         let mut work = VecDeque::new();
@@ -516,6 +899,9 @@ impl Sfu {
         for s in p.slots.iter_mut() {
             if s.source.as_ref().is_some_and(|x| !sources.contains(x)) {
                 s.source = None;
+                s.cur = None;
+                s.want = None;
+                s.step = None;
             }
         }
         let mut newly = vec![];
@@ -525,9 +911,21 @@ impl Sfu {
             }
             if let Some(s) = p.slots.iter_mut().find(|s| s.source.is_none() && s.audio.is_some()) {
                 s.source = Some(src.clone());
-                s.wait_keyframe = true;
+                s.cur = None;
+                s.want = Some(0);
+                s.max_tl = 2;
+                s.step = None;
                 newly.push(src.clone());
             }
+        }
+        if !newly.is_empty() && before.iter().all(Option::is_none) {
+            // First source for this subscriber (it was alone or not admitted): the estimator has seen
+            // no media so far and its value is stale; start from the initial rate (or the last one
+            // tested, if higher).
+            let est = p.usable_est.max(BWE_INITIAL_KBPS * 1000);
+            p.rtc.bwe().reset(Bitrate::bps(est));
+            p.estimate = Some(est);
+            p.est_hist.clear();
         }
         let after: Vec<Option<Pid>> = p.slots.iter().map(|s| s.source.clone()).collect();
         if before != after {
@@ -537,12 +935,211 @@ impl Sfu {
                 .enumerate()
                 .filter_map(|(i, s)| s.source.clone().map(|pid| SlotBinding { slot: i as u32, pid }))
                 .collect();
-            self.out.push_back(Out::Event(MediaEvent::Slots { pid: pid.clone(), map }));
+            self.out.event(MediaEvent::Slots { pid: pid.clone(), map });
+        }
+        // The allocation picks the layers; it also asks the new sources for keyframes of them.
+        if !newly.is_empty() {
+            self.allocate(now, pid);
         }
         for src in newly {
-            // A new viewer needs a keyframe of the source right away (coalesced).
-            self.request_keyframe(now, &src, false);
+            self.publish(now, &src);
         }
+    }
+
+    /// Chooses, for every video slot of subscriber `pid`, the layer and temporal depth that fit its
+    /// downlink estimate (spec 9.5), sets the probing target and reports `weak`.
+    fn allocate(&mut self, now: Instant, pid: &Pid) {
+        let Some(p) = self.peers.get_mut(pid) else { return };
+        if !p.connected {
+            return;
+        }
+        if now.saturating_duration_since(p.last_rx) > OUTAGE_AFTER {
+            // Outage: keep the allocation as it is, remember the estimate from before.
+            if p.outage_est.is_none() {
+                p.outage_est = p.est_hist.iter().max().copied().or(p.estimate);
+            }
+            return;
+        }
+        if let Some(e) = p.estimate {
+            p.est_hist.push_back(e);
+            if p.est_hist.len() > 4 {
+                p.est_hist.pop_front();
+            }
+        }
+        let Some(p) = self.peers.get(pid) else { return };
+        let levels: BTreeMap<&Pid, u8> = self
+            .rooms
+            .get(&p.room)
+            .map(|r| r.last_speakers.iter().map(|s| (&s.pid, s.level)).collect())
+            .unwrap_or_default();
+        let mut wants = vec![];
+        let mut idx = vec![];
+        let mut audio = 0usize;
+        for (i, s) in p.slots.iter().enumerate() {
+            let Some(src) = &s.source else { continue };
+            let Some(sp) = self.peers.get(src) else { continue };
+            if s.audio.is_some() && sp.audio_in.is_some() {
+                audio += 1;
+            }
+            if s.video.is_none() || sp.video_in.is_none() {
+                continue;
+            }
+            let h = p.tiles.get(src).copied();
+            wants.push(alloc::Want {
+                visible: h != Some(0),
+                top: sp.layer_for_height(h).min(sp.top_available(now)),
+                rates: sp.rates(),
+                temporal: sp.temporal,
+                level: levels.get(src).copied().unwrap_or(0),
+                prev: s.step,
+            });
+            idx.push(i);
+        }
+        // An estimate only says something about the link when we sent near it; while much less is sent
+        // (alone in the room, video paused for other reasons) a falling estimate is no evidence of
+        // congestion, so the last tested value stays.
+        let raw = p.estimate.unwrap_or(BWE_INITIAL_KBPS * 1000);
+        let tested = p.sent.rate.unwrap_or(0.0) >= raw as f64 * 0.5;
+        let est = if tested { raw } else { raw.max(p.usable_est) };
+        let audio_cost = audio as f64 * AUDIO_COST;
+        let a = alloc::allocate(est as f64 * BUDGET_SHARE - audio_cost, &wants);
+        let Some(p) = self.peers.get_mut(pid) else { return };
+        p.usable_est = est;
+        let mut keyframes = vec![];
+        for (k, &i) in idx.iter().enumerate() {
+            let Some(s) = p.slots.get_mut(i) else { continue };
+            let step = a.steps.get(k).copied().flatten();
+            s.step = step;
+            match step {
+                Some((l, t)) => {
+                    s.want = Some(l);
+                    s.max_tl = t;
+                    if s.cur != Some(l)
+                        && let Some(src) = &s.source
+                    {
+                        keyframes.push((src.clone(), l));
+                    }
+                }
+                None => {
+                    s.want = None;
+                    s.cur = None;
+                }
+            }
+        }
+        // Probe towards what everything wanted would need (spec 9.5), with a margin: an estimate lands
+        // somewhat below the probe rate.
+        let desired = (a.desired as f64 * alloc::UPGRADE_HEADROOM + audio_cost) / BUDGET_SHARE * 1.25;
+        // While the estimate holds video back (paused or below the wanted layer), the estimator learns
+        // nothing new from the little that is sent: re-arm an allocation probe now and then. Only an
+        // increase of the desired rate triggers one, so it is lowered for one round and raised again at
+        // the next allocation.
+        let held_back = a.starved || a.used < a.desired;
+        let mut target = desired as u64;
+        if held_back && p.probe_at.is_none_or(|t| now.saturating_duration_since(t) >= PROBE_EVERY) {
+            p.probe_at = Some(now);
+            target = target.min(est);
+        }
+        p.rtc.bwe().set_bitrate(Bitrate::bps(0), Bitrate::bps(target));
+        let weak = if a.starved {
+            p.ok_since = None;
+            true
+        } else {
+            let since = *p.ok_since.get_or_insert(now);
+            p.weak && now.saturating_duration_since(since) < Duration::from_secs(2)
+        };
+        if weak != p.weak {
+            p.weak = weak;
+            tracing::info!(%pid, weak, est, "downlink allocation");
+            let state = if weak { ConnState::Weak } else { ConnState::Ok };
+            self.out.event(MediaEvent::Health { pid: pid.clone(), state });
+        }
+        let mut work = VecDeque::new();
+        self.drain(now, pid, &mut work);
+        self.run(now, work);
+        for (src, l) in keyframes {
+            self.request_keyframe(now, &src, Some(l), false);
+        }
+    }
+
+    /// Tells a simulcast publisher which layers anyone needs (spec 9.4); unused layers pause. The lowest
+    /// layer always stays on: a new viewer gets a picture at once, and when the publisher's uplink cannot
+    /// carry the layer that is watched, the browser still has a layer to fall back to (deviation 16).
+    fn publish(&mut self, now: Instant, pid: &Pid) {
+        let Some(p) = self.peers.get(pid) else { return };
+        if p.rids.is_empty() || !p.connected || !self.is_admitted(&p.room, pid) {
+            return;
+        }
+        let mut need = vec![false; p.rids.len()];
+        for (k, r) in &self.peers {
+            if k == pid || r.room != p.room {
+                continue;
+            }
+            for s in r.slots.iter().filter(|s| s.source.as_ref() == Some(pid)) {
+                for l in [s.want, s.cur].into_iter().flatten() {
+                    if let Some(x) = need.get_mut(l) {
+                        *x = true;
+                    }
+                }
+            }
+        }
+        if let Some(x) = need.first_mut() {
+            *x = true;
+        }
+        if p.published.as_ref() == Some(&need) {
+            return;
+        }
+        let layers = p
+            .rids
+            .iter()
+            .zip(&need)
+            .map(|(r, a)| LayerCtl { rid: r.to_string(), active: *a, max_bitrate: nominal_rate(Some(r)) as u32 })
+            .collect();
+        tracing::info!(%pid, ?need, "publish");
+        if let Some(p) = self.peers.get_mut(pid) {
+            for (l, on) in need.iter().enumerate() {
+                if let Some(at) = p.on_at.get_mut(l) {
+                    *at = match (*on, *at) {
+                        (true, Some(t)) => Some(t),
+                        (true, None) => Some(now),
+                        (false, _) => None,
+                    };
+                }
+            }
+            p.published = Some(need);
+        }
+        self.out.event(MediaEvent::Publish { pid: pid.clone(), layers });
+    }
+
+    /// Server-side numbers for the presenter overlay: which layer of `pid` each other participant gets,
+    /// and `pid`'s own downlink estimate.
+    fn quality(&mut self, now: Instant, pid: &Pid) {
+        let Some(p) = self.peers.get(pid) else { return };
+        if !p.connected
+            || !self.is_admitted(&p.room, pid)
+            || p.quality_at.is_some_and(|t| now.saturating_duration_since(t) < QUALITY_EVERY)
+        {
+            return;
+        }
+        let mut layer_to = vec![];
+        for (k, r) in &self.peers {
+            if k == pid || r.room != p.room {
+                continue;
+            }
+            if let Some(s) = r.slots.iter().find(|s| s.source.as_ref() == Some(pid)) {
+                let text = match (s.want, s.cur) {
+                    (None, _) => "paused".to_string(),
+                    (Some(_), None) => "wait".to_string(),
+                    (Some(_), Some(c)) if p.temporal && s.max_tl < 2 => format!("{}/T{}", p.layer_name(c), s.max_tl),
+                    (Some(_), Some(c)) => p.layer_name(c),
+                };
+                layer_to.push((k.clone(), text));
+            }
+        }
+        let est_kbps = p.estimate.map(|e| (e / 1000) as u32);
+        if let Some(p) = self.peers.get_mut(pid) {
+            p.quality_at = Some(now);
+        }
+        self.out.event(MediaEvent::Quality { pid: pid.clone(), layer_to, est_kbps });
     }
 
     fn speakers(&mut self, now: Instant) {
@@ -571,7 +1168,7 @@ impl Sfu {
             if list != st.last_speakers {
                 st.last_speakers = list.clone();
                 st.last_sent = Some(now);
-                self.out.push_back(Out::Event(MediaEvent::Speakers { room, list }));
+                self.out.event(MediaEvent::Speakers { room, list });
             }
         }
     }
@@ -602,6 +1199,17 @@ impl Sfu {
     /// For tests and the overlay: which source each slot of `pid` shows.
     pub fn slots_of(&self, pid: &Pid) -> Vec<Option<Pid>> {
         self.peers.get(pid).map(|p| p.slots.iter().map(|s| s.source.clone()).collect()).unwrap_or_default()
+    }
+
+    /// For tests: per slot of subscriber `pid`, the layer forwarded now, the layer wanted and the
+    /// highest temporal layer.
+    pub fn layers_of(&self, pid: &Pid) -> Vec<(Option<usize>, Option<usize>, u8)> {
+        self.peers.get(pid).map(|p| p.slots.iter().map(|s| (s.cur, s.want, s.max_tl)).collect()).unwrap_or_default()
+    }
+
+    /// For tests and metrics: the downlink estimate of `pid`, bit/s.
+    pub fn estimate_of(&self, pid: &Pid) -> Option<u64> {
+        self.peers.get(pid).and_then(|p| p.estimate)
     }
 
     pub fn is_connected(&self, pid: &Pid) -> bool {

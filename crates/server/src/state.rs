@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
 pub struct AppState {
+    /// Test hooks to the media driver (`/debug/impair`); unused in production builds.
+    #[cfg_attr(not(feature = "test-hooks"), allow(dead_code))]
+    pub media_test: Option<tokio::sync::mpsc::Sender<crate::media::TestMsg>>,
     pub cfg: Config,
     pub ctl: mpsc::Sender<Req>,
     pub gauges: Arc<Gauges>,

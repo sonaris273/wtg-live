@@ -20,6 +20,15 @@ const slots: SlotRx[] = [];
 let slotMap = new Map<number, string>();
 let active = false;
 let params: SendParams | null = null;
+/** Simulcast layers the server wants (spec 9.4 `publish`); null until the first `publish`: all on. */
+let published: Map<string, LayerCtl> | null = null;
+/** Camera simulcast layers, lowest first (spec 9.4). */
+const LAYERS = [
+  { rid: 'q', scaleResolutionDownBy: 4, maxBitrate: 150_000, maxFramerate: 15 },
+  { rid: 'h', scaleResolutionDownBy: 2, maxBitrate: 500_000, maxFramerate: 30 },
+  { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: 1_700_000, maxFramerate: 30 },
+] as const;
+const layerOf = (rid?: string) => LAYERS.find(l => l.rid === rid);
 let local: { audio: MediaStreamTrack | null; video: MediaStreamTrack | null } = { audio: null, video: null };
 let statsT = 0;
 let joinAt = 0;
@@ -40,8 +49,9 @@ const browser = (() => {
 
 function input(i: Parameters<Shell['handle']>[0]): void { shell?.handle(i); }
 
-function create(iceServers: RTCIceServer[]): void {
+function create(iceServers: RTCIceServer[], simulcast: boolean): void {
   close();
+  published = null;
   counters.creates++;
   const p = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
   pc = p;
@@ -51,20 +61,33 @@ function create(iceServers: RTCIceServer[]): void {
     return e;
   };
   const a = p.addTransceiver(local.audio ?? 'audio', { direction: 'sendonly', sendEncodings: [{ ...enc(), priority: 'high', networkPriority: 'high' } as RTCRtpEncodingParameters] });
-  const v = p.addTransceiver(local.video ?? 'video', { direction: 'sendonly', sendEncodings: [enc()] });
+  const v = addCamera(p, simulcast ? LAYERS.map(l => ({ ...enc(l.maxBitrate), ...l, scalabilityMode: 'L1T3' })) : [enc()]);
   tx = { a, v };
-  preferCodecs(a, 'audio', ['audio/opus']);
+  // The microphone sends RED (Opus with the previous frame as redundancy) when the server accepts it, so
+  // uplink losses are recovered before the SFU (spec 9.3); receive slots keep Opus first.
+  preferCodecs(a, 'audio', ['audio/red', 'audio/opus']);
   preferCodecs(v, 'video', ['video/VP8']);
   p.onconnectionstatechange = () => { if (pc === p) input({ type: 'pc_state', state: p.connectionState }); };
   clearInterval(statsT);
   statsT = window.setInterval(() => void sample(), 1000);
 }
 
+/** The camera transceiver; without temporal-layer support the layers are sent without `scalabilityMode`. */
+function addCamera(p: RTCPeerConnection, encodings: RTCRtpEncodingParameters[]): RTCRtpTransceiver {
+  try {
+    return p.addTransceiver(local.video ?? 'video', { direction: 'sendonly', sendEncodings: encodings });
+  } catch (e) {
+    console.warn('[peer] camera encodings', e);
+    const plain = encodings.map(({ scalabilityMode: _s, ...rest }: RTCRtpEncodingParameters & { scalabilityMode?: string }) => rest);
+    return p.addTransceiver(local.video ?? 'video', { direction: 'sendonly', sendEncodings: plain });
+  }
+}
+
 function preferCodecs(t: RTCRtpTransceiver, kind: 'audio' | 'video', order: string[]): void {
   try {
     const caps = RTCRtpReceiver.getCapabilities?.(kind)?.codecs ?? RTCRtpSender.getCapabilities?.(kind)?.codecs;
     if (!caps || !t.setCodecPreferences) return;
-    const first = caps.filter(c => order.includes(c.mimeType));
+    const first = order.flatMap(m => caps.filter(c => c.mimeType === m));
     const rest = caps.filter(c => !order.includes(c.mimeType) && /rtx|red|ulpfec/i.test(c.mimeType));
     if (first.length) t.setCodecPreferences([...first, ...rest]);
   } catch { /* browser default order */ }
@@ -136,8 +159,14 @@ async function setEnc(t: RTCRtpTransceiver | undefined, f: (e: RTCRtpEncodingPar
 function applyParams(): void {
   void setEnc(tx?.a, e => { e.active = active; if (params) e.maxBitrate = params.audioBitrate; });
   void setEnc(tx?.v, e => {
-    e.active = active && (params ? params.video : true);
-    if (params) { e.maxBitrate = params.maxBitrate; e.maxFramerate = params.maxFps; }
+    // A simulcast layer is on only if the server needs it; the engine's caps apply to every layer.
+    const layer = layerOf(e.rid), want = e.rid ? published?.get(e.rid) : undefined;
+    e.active = active && (params ? params.video : true) && (want ? want.active : true);
+    const cap = want?.maxBitrate || layer?.maxBitrate;
+    if (params) {
+      e.maxBitrate = cap ? Math.min(cap, params.maxBitrate) : params.maxBitrate;
+      e.maxFramerate = Math.min(params.maxFps, layer?.maxFramerate ?? params.maxFps);
+    }
   });
 }
 
@@ -197,7 +226,9 @@ async function sample(): Promise<void> {
       sent += d(r.id, 'b', n('bytesSent'));
       if (r.kind === 'video' && typeof r.qualityLimitationReason === 'string') s.qlr = r.qualityLimitationReason;
     } else if (r.type === 'remote-inbound-rtp') {
-      if (n('fractionLost') !== undefined) lossUp.push(n('fractionLost') as number);
+      // Only reports that arrived in this second: a paused simulcast layer keeps its last report forever.
+      const fresh = d(r.id, 'rr', n('roundTripTimeMeasurements')) > 0;
+      if (fresh && n('fractionLost') !== undefined) lossUp.push(n('fractionLost') as number);
     } else if (r.type === 'inbound-rtp') {
       recv += d(r.id, 'b', n('bytesReceived'));
       lost += Math.max(0, d(r.id, 'l', n('packetsLost')));
@@ -260,7 +291,7 @@ export const peer = {
   },
   command(c: Command): void {
     switch (c.cmd) {
-      case 'pc_create': create(c.iceServers.map(i => ({ urls: i.urls, username: i.username ?? undefined, credential: i.credential ?? undefined }))); break;
+      case 'pc_create': create(c.iceServers.map(i => ({ urls: i.urls, username: i.username ?? undefined, credential: i.credential ?? undefined })), c.simulcast); break;
       case 'pc_offer': void offer(c.gen, c.iceRestart, c.slots); break;
       case 'pc_answer': void answer(c.sdp, c.gen); break;
       case 'pc_close': close(); break;
@@ -290,7 +321,7 @@ export const peer = {
   },
   debug(): unknown {
     return {
-      state: pc?.connectionState ?? 'none', gen, slots: slots.length, mids: slots.map(x => [x.a.mid, x.v.mid]), map: [...slotMap.entries()], active, joinMs, fromJoinedMs,
+      state: pc?.connectionState ?? 'none', gen, slots: slots.length, published: published ? [...published.values()] : null, mids: slots.map(x => [x.a.mid, x.v.mid]), map: [...slotMap.entries()], active, joinMs, fromJoinedMs,
       counters: { ...counters }, last,
     };
   },
@@ -302,5 +333,8 @@ export const peer = {
   },
 };
 
-/** Simulcast layer control arrives in M3; single-layer video ignores it. */
-function publish(_layers: LayerCtl[]): void { /* M3 */ }
+/** The server's simulcast layer choice (spec 9.4): unused layers pause, the uplink goes to the rest. */
+function publish(layers: LayerCtl[]): void {
+  published = new Map(layers.map(l => [l.rid, l]));
+  applyParams();
+}

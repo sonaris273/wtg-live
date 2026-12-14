@@ -47,6 +47,11 @@ impl World {
 
     /// A client with microphone, camera and `slots` receive slots; sends its offer.
     fn add_client(&mut self, n: u8, slots: usize) -> usize {
+        self.add_client_with(n, slots, false)
+    }
+
+    /// Like `add_client`; with `simulcast` the camera offers the layers `q`, `h`, `f` like the browser.
+    fn add_client_with(&mut self, n: u8, slots: usize, simulcast: bool) -> usize {
         let addr: SocketAddr = format!("10.0.0.{}:4000", n + 1).parse().unwrap();
         let mut rtc = Rtc::builder()
             .set_crypto_provider(crypto())
@@ -57,7 +62,11 @@ impl World {
         rtc.add_local_candidate(Candidate::host(addr, "udp").unwrap());
         let mut api = rtc.sdp_api();
         let audio_out = api.add_media(MediaKind::Audio, Direction::SendOnly, None, None, None);
-        let video_out = api.add_media(MediaKind::Video, Direction::SendOnly, None, None, None);
+        let sim = simulcast.then(|| str0m::media::Simulcast {
+            send: ["q", "h", "f"].map(str0m::media::SimulcastLayer::new).to_vec(),
+            recv: vec![],
+        });
+        let video_out = api.add_media(MediaKind::Video, Direction::SendOnly, None, None, sim);
         let mut pairs = vec![];
         for _ in 0..slots {
             let a = api.add_media(MediaKind::Audio, Direction::RecvOnly, None, None, None);
@@ -148,16 +157,29 @@ impl World {
         panic!("pump did not settle");
     }
 
+    /// Moves the clock forward by `d`, serving every client and SFU deadline at its own time (the SFU
+    /// paces its output, so deadlines inside the step matter).
     fn advance(&mut self, d: Duration) {
-        self.now += d;
-        for c in &mut self.clients {
-            if c.timeout <= self.now {
-                c.rtc.handle_input(Input::Timeout(self.now)).unwrap();
+        let end = self.now + d;
+        for _ in 0..10_000 {
+            let next = self.clients.iter().map(|c| c.timeout).chain(self.sfu.next_timeout()).min();
+            let Some(next) = next.filter(|t| *t <= end) else { break };
+            self.now = self.now.max(next);
+            for c in &mut self.clients {
+                if c.timeout <= self.now {
+                    c.rtc.handle_input(Input::Timeout(self.now)).unwrap();
+                    drain_client(c, self.now);
+                }
+            }
+            if self.sfu.next_timeout().is_some_and(|t| t <= self.now) {
+                self.sfu.handle_timeout(self.now);
+            }
+            self.pump();
+            if self.now == end {
+                break;
             }
         }
-        if self.sfu.next_timeout().is_some_and(|t| t <= self.now) {
-            self.sfu.handle_timeout(self.now);
-        }
+        self.now = end;
         self.pump();
     }
 
@@ -196,6 +218,41 @@ impl World {
         let pt = w.payload_params().next().unwrap().pt();
         w.write(pt, now, MediaTime::new(k * 3000, Frequency::NINETY_KHZ), vp8_frame(key)).unwrap();
         drain_client(c, now);
+    }
+}
+
+impl World {
+    /// One frame of simulcast layer `rid`; the filler byte marks the layer, each layer has its own clock.
+    fn write_layer(&mut self, i: usize, rid: &str, k: u64, key: bool) {
+        let c = &mut self.clients[i];
+        let now = self.now;
+        let w = c.rtc.writer(c.video_out).unwrap();
+        let pt = w.payload_params().next().unwrap().pt();
+        // Sizes give roughly 100, 300 and 900 kbit/s at 30 fps.
+        let (mark, base, size) = match rid {
+            "q" => (0x41, 1_000_000, 400),
+            "h" => (0x42, 50_000_000, 1_200),
+            _ => (0x43, 900_000_000, 3_600),
+        };
+        let mut f = vp8_frame(key);
+        f.resize(size, 0x42);
+        f[size - 1] = mark;
+        w.rid(Rid::from(rid)).write(pt, now, MediaTime::new(base + k * 3000, Frequency::NINETY_KHZ), f).unwrap();
+        drain_client(c, now);
+    }
+
+    fn layout(&mut self, i: usize, of: usize, h: u32) {
+        let pid = self.clients[i].pid.clone();
+        let tiles = vec![Tile { pid: self.clients[of].pid.clone(), w: h * 16 / 9, h }];
+        self.sfu.handle_cmd(self.now, MediaCmd::Layout { pid, tiles });
+        self.pump();
+    }
+
+    /// The layer marks of the last `n` video frames `i` received on slot 0.
+    fn last_marks(&self, i: usize, n: usize) -> Vec<u8> {
+        let v = self.clients[i].slots[0].1;
+        let got = self.clients[i].got.get(&v).map(Vec::as_slice).unwrap_or_default();
+        got.iter().rev().take(n).map(|d| d.data.last().copied().unwrap_or(0)).collect()
     }
 }
 
@@ -377,7 +434,7 @@ fn keyframes_are_requested_on_admission_and_coalesced() {
     // Many immediate requests (e.g. several viewers at once) collapse into one per 500 ms.
     let p = w.clients[a].pid.clone();
     for _ in 0..10 {
-        w.sfu.request_keyframe(w.now, &p, false);
+        w.sfu.request_keyframe(w.now, &p, None, false);
     }
     assert!(w.sfu.counters.keyframe_requests <= after_join + 1);
 }
@@ -413,4 +470,100 @@ fn a_new_offer_with_more_slots_binds_the_new_sources() {
     assert_eq!(s.len(), 3);
     assert_eq!(s.iter().flatten().count(), 2, "both others bound: {s:?}");
     assert_eq!(w.sfu.counters.transports, 3, "same transport reused");
+}
+
+#[test]
+fn simulcast_layer_follows_the_tile_size_and_publish_pauses_unused_layers() {
+    let mut w = World::new();
+    let a = w.add_client_with(0, 1, true);
+    let b = w.add_client(1, 1);
+    w.connect();
+    w.join(a);
+    w.join(b);
+    let mut k = 0u64;
+    let mut send = |w: &mut World, secs: u64| {
+        w.run_for(Duration::from_secs(secs), Duration::from_millis(33), |w| {
+            w.write_audio(a, k, -20);
+            for rid in ["q", "h", "f"] {
+                w.write_layer(a, rid, k, k.is_multiple_of(30));
+            }
+            k += 1;
+        });
+    };
+    // A large tile: the top layer.
+    w.layout(b, a, 720);
+    send(&mut w, 3);
+    // The estimate ramps up by probing; then the top layer, from its next keyframe on.
+    for _ in 0..5 {
+        if w.sfu.layers_of(&w.clients[b].pid)[0].0 == Some(2) {
+            break;
+        }
+        send(&mut w, 1);
+    }
+    send(&mut w, 1);
+    assert_eq!(
+        w.sfu.layers_of(&w.clients[b].pid)[0].0,
+        Some(2),
+        "{:?} est {:?}",
+        w.sfu.layers_of(&w.clients[b].pid),
+        w.sfu.estimate_of(&w.clients[b].pid)
+    );
+    assert!(w.last_marks(b, 10).iter().all(|m| *m == 0x43), "f frames: {:x?}", w.last_marks(b, 10));
+    // A small tile (a bubble): the lowest layer, switched at its keyframe.
+    w.layout(b, a, 150);
+    send(&mut w, 3);
+    assert_eq!(w.sfu.layers_of(&w.clients[b].pid)[0].0, Some(0));
+    assert!(w.last_marks(b, 10).iter().all(|m| *m == 0x41), "q frames: {:x?}", w.last_marks(b, 10));
+    // The publisher was told to send only what is watched.
+    let last_publish = w.events.iter().rev().find_map(|e| match e {
+        MediaEvent::Publish { pid, layers } if *pid == w.clients[a].pid => Some(layers.clone()),
+        _ => None,
+    });
+    let layers = last_publish.expect("publish sent");
+    let active: Vec<&str> = layers.iter().filter(|l| l.active).map(|l| l.rid.as_str()).collect();
+    assert_eq!(active, vec!["q"]);
+    // Timestamps stay continuous across the layer switch although each layer has its own clock.
+    let v = w.clients[b].slots[0].1;
+    let ts: Vec<u64> = w.clients[b].got[&v].iter().map(|d| d.time.numer()).collect();
+    let max_step = ts.windows(2).map(|p| p[1].wrapping_sub(p[0])).max().unwrap();
+    assert!(max_step < 90_000, "no timestamp jump across the layer switch (max step {max_step})");
+}
+
+#[test]
+fn a_hidden_tile_gets_no_video_but_keeps_audio() {
+    let mut w = World::new();
+    let a = w.add_client_with(0, 1, true);
+    let b = w.add_client(1, 1);
+    w.connect();
+    w.join(a);
+    w.join(b);
+    w.layout(b, a, 0);
+    let mut k = 0u64;
+    w.run_for(Duration::from_secs(2), Duration::from_millis(33), |w| {
+        w.write_audio(a, k, -20);
+        w.write_layer(a, "q", k, k.is_multiple_of(30));
+        k += 1;
+    });
+    let (sa, sv) = w.clients[b].slots[0];
+    assert!(w.clients[b].got.get(&sa).map_or(0, Vec::len) > 40);
+    assert_eq!(w.clients[b].got.get(&sv).map_or(0, Vec::len), 0);
+    assert!(!w.events.iter().any(|e| matches!(e, MediaEvent::Health { state: ConnState::Weak, .. })));
+}
+
+#[test]
+fn red_is_listed_first_on_the_microphone_line_of_the_answer() {
+    let layout = OfferLayout {
+        audio_in: Some(Mid::from("0")),
+        video_in: None,
+        slots: vec![(Some(Mid::from("2")), None)],
+        fingerprint: "x".into(),
+        rids: vec![],
+    };
+    let ans = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 63\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\n\
+               a=rtpmap:63 red/48000/2\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 63\r\na=mid:2\r\n\
+               a=rtpmap:111 opus/48000/2\r\na=rtpmap:63 red/48000/2\r\n";
+    let out = sdp::prefer_red_uplink(ans, &layout);
+    assert!(out.contains("m=audio 9 UDP/TLS/RTP/SAVPF 63 111\r\na=mid:0\r\n"), "{out}");
+    assert_eq!(out.matches("SAVPF 111 63").count(), 1, "receive slots unchanged");
+    assert_eq!(out.len(), ans.len());
 }

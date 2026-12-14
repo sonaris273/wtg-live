@@ -117,10 +117,13 @@ async fn run(cfg: config::Config) -> Result<(), String> {
         conn_pid: HashMap::new(),
     };
     let mut actor = actor;
+    let mut media_test = None;
     if let Some(m) = media {
         let (media_tx, media_rx) = mpsc::channel(media::MEDIA_QUEUE);
         actor.media = Some(media_tx);
-        tokio::spawn(m.run(media_rx, ctl_tx.clone()));
+        let (test_tx, test_rx) = mpsc::channel::<media::TestMsg>(64);
+        media_test = Some(test_tx);
+        tokio::spawn(m.run(media_rx, ctl_tx.clone(), Some(test_rx)));
     }
     let actor_task = tokio::spawn(actor.run(ctl_rx));
 
@@ -132,6 +135,7 @@ async fn run(cfg: config::Config) -> Result<(), String> {
         relay,
         started,
         metrics: metrics.clone(),
+        media_test,
     });
     if let Some(m) = metrics {
         tokio::spawn(async move {

@@ -1,0 +1,154 @@
+// M3 acceptance, quality (spec 17, 18): scenario 9 (random loss) and scenario 10 (downlink caps),
+// measured with getStats under the impairment simulator.
+'use strict';
+const { test, before, after, afterEach } = require('node:test');
+const assert = require('node:assert');
+const { startServer, launch, waitFor, sleep } = require('./lib/harness.cjs');
+const C = require('./lib/call.cjs');
+const Mx = require('./lib/media.cjs');
+
+let browser, server;
+const open = [];
+async function person(name, opts) { const p = await C.participant(browser, name, opts); open.push(p); return p; }
+
+before(async () => { [server, browser] = await Promise.all([startServer(), launch()]); });
+afterEach(async t => {
+  if (t.passed === false || process.env.WTG_E2E_LOGS) {
+    for (const p of open) console.log(p.logs.slice(-30).join('\n'));
+    console.log(server.logs().split('\n').slice(-60).join('\n'));
+  }
+  for (const p of open.splice(0)) await p.ctx.close().catch(() => {});
+});
+after(async () => { await browser?.close(); await server?.stop(); });
+
+/** Concealment ratio, frames per second and audio packets over a window, as `page` receives `pid`. */
+async function windowStats(page, pid, ms) {
+  const a = await Mx.fromPid(page, pid);
+  await sleep(ms);
+  const b = await Mx.fromPid(page, pid);
+  const samples = b.samples - a.samples;
+  return {
+    concealed: samples > 0 ? (b.concealed - a.concealed) / samples : 1,
+    fps: (b.videoFrames - a.videoFrames) / (ms / 1000),
+    audioPackets: b.audioPackets - a.audioPackets,
+    width: b.videoWidth,
+  };
+}
+
+const fmt = s => `concealed ${(s.concealed * 100).toFixed(2)} %, ${s.fps.toFixed(1)} fps, ${s.width}px wide, ${s.audioPackets} audio packets`;
+
+/** The publisher's simulcast layers as `page` sends them: rid, active, width, frames per second. */
+async function sending(page) {
+  return page.evaluate(async () => {
+    const st = await window.__wtgCall.stats();
+    return st.filter(r => r.type === 'outbound-rtp' && r.kind === 'video')
+      .map(r => ({ rid: r.rid || '-', w: r.frameWidth || 0, fps: r.framesPerSecond || 0, active: r.active, limit: r.qualityLimitationReason }))
+      .sort((a, b) => a.rid.localeCompare(b.rid));
+  });
+}
+const fmtLayers = l => l.map(x => `${x.rid}:${x.active ? 'on' : 'off'} ${x.w}px ${Math.round(x.fps)}fps`).join(', ');
+
+async function pair() {
+  const host = await person('host'), guest = await person('guest');
+  const link = await C.hostStart(host, server);
+  await C.guestJoin(host, guest, link, 'Lena');
+  const [hp, gp] = [await Mx.pidOf(host.page), await Mx.pidOf(guest.page)];
+  await Mx.receives(host.page, gp);
+  await Mx.receives(guest.page, hp);
+  return { host, guest, hp, gp };
+}
+
+test('scenario 9: 10 % and 20 % random loss, audio concealment stays low, video degrades and recovers', async () => {
+  const { host, guest, hp, gp } = await pair();
+  await sleep(3000);
+  const clean = await windowStats(guest.page, hp, 5000);
+  const codec = await guest.page.evaluate(async () => {
+    const st = await window.__wtgCall.stats();
+    const o = st.find(r => r.type === 'outbound-rtp' && r.kind === 'audio');
+    return st.find(r => r.id === o?.codecId)?.mimeType;
+  });
+  console.log(`  clean:      ${fmt(clean)}; guest microphone sends ${codec}`);
+  const res = {};
+  for (const loss of [0.1, 0.2]) {
+    // Loss on both legs of the guest (uplink and downlink), as on a bad mobile network.
+    await Mx.post(server.url + '/debug/impair', { pid: gp, up: { loss }, down: { loss } });
+    await sleep(3000);
+    const [down, up] = await Promise.all([windowStats(guest.page, hp, 10000), windowStats(host.page, gp, 10000)]);
+    console.log(`  loss ${loss * 100} %: guest receives ${fmt(down)}; host receives ${fmt(up)}; guest sends ${fmtLayers(await sending(guest.page))}`);
+    res[loss] = { down, up };
+  }
+  await Mx.post(server.url + '/debug/impair', { pid: gp, up: {}, down: {} });
+  // Recovery is measured: until both directions are back to clean frame rates (2 s windows).
+  const tr = Date.now();
+  let after, afterUp;
+  for (;;) {
+    [after, afterUp] = await Promise.all([windowStats(guest.page, hp, 2000), windowStats(host.page, gp, 2000)]);
+    if ((after.fps >= clean.fps * 0.8 && afterUp.fps >= 15 && afterUp.concealed < 0.01) || Date.now() - tr > 30000) break;
+  }
+  console.log(`  recovered after ${Date.now() - tr} ms: guest receives ${fmt(after)}; host receives ${fmt(afterUp)}; guest sends ${fmtLayers(await sending(guest.page))}`);
+  assert.ok(afterUp.fps >= 15 && afterUp.concealed < 0.01, `uplink video and audio recover (${fmt(afterUp)})`);
+  // Thresholds (spec 3.3 gives none in numbers): 10 % loss "no audible dropouts" -> at most 2 % of the
+  // samples concealed; 20 % loss "intelligible" -> at most 5 %. Checked in both directions.
+  for (const [loss, max] of [[0.1, 0.02], [0.2, 0.05]]) {
+    for (const dir of ['down', 'up']) {
+      const c = res[loss][dir].concealed;
+      assert.ok(c <= max, `${loss * 100} % loss, ${dir}: concealment ${(c * 100).toFixed(2)} % <= ${max * 100} %`);
+      assert.ok(res[loss][dir].audioPackets > 300, 'audio continues');
+    }
+  }
+  assert.ok(after.fps >= clean.fps * 0.8, `video recovers (${after.fps.toFixed(1)} vs ${clean.fps.toFixed(1)} fps)`);
+});
+
+
+test('scenario 10: downlink capped to 300 then 80 kbit/s, layers step down, video pauses, audio continues; reverse on release', async () => {
+  const { host, guest, hp, gp } = await pair();
+  // Both in Face to Face: big tiles, the top layer is wanted.
+  await waitFor(async () => (await C.state(guest.page)).mode === 'f2f' || null, { timeout: 5000, what: 'f2f' }).catch(() => {});
+  await sleep(5000);
+  const clean = await windowStats(guest.page, hp, 4000);
+  console.log(`  clean:    ${fmt(clean)}; host sends ${fmtLayers(await sending(host.page))}`);
+  assert.ok(clean.fps >= 15, 'clean video flows');
+
+  await Mx.post(server.url + '/debug/impair', { pid: gp, down: { rateKbps: 300 } });
+  // The layer steps down (smaller frames) and video keeps flowing.
+  const t300 = Date.now();
+  await waitFor(async () => {
+    const s = await Mx.fromPid(guest.page, hp);
+    return s && s.videoWidth > 0 && s.videoWidth < clean.width ? s : null;
+  }, { timeout: 20000, what: 'lower layer at 300 kbit/s' });
+  const stepDown = Date.now() - t300;
+  await sleep(3000);
+  const at300 = await windowStats(guest.page, hp, 6000);
+  console.log(`  300 kbit/s: ${fmt(at300)} (stepped down after ${stepDown} ms); host sends ${fmtLayers(await sending(host.page))}`);
+  assert.ok(at300.width < clean.width, 'a lower layer');
+  assert.ok(at300.fps > 2, 'video continues at 300 kbit/s');
+  assert.ok(at300.audioPackets > 200 && at300.concealed < 0.05, `audio continues at 300 kbit/s (${fmt(at300)})`);
+
+  await Mx.post(server.url + '/debug/impair', { pid: gp, down: { rateKbps: 80 } });
+  // Video pauses, the guest is told ("Bild pausiert"), audio continues.
+  const t80 = Date.now();
+  await waitFor(async () => (await C.view(guest.page)).videoPaused || null, { timeout: 20000, what: 'video paused at 80 kbit/s' });
+  const pauseMs = Date.now() - t80;
+  await sleep(3000);
+  const at80 = await windowStats(guest.page, hp, 6000);
+  const shown = await guest.page.evaluate(() => !!document.querySelector('.pc.vpaused'));
+  console.log(`  80 kbit/s: ${fmt(at80)} (paused after ${pauseMs} ms, banner ${shown}); host sends ${fmtLayers(await sending(host.page))}`);
+  assert.ok(at80.fps < 1, `video paused at 80 kbit/s (${at80.fps.toFixed(1)} fps)`);
+  assert.ok(shown, '"Bild pausiert" shown');
+  assert.ok(at80.audioPackets > 200, `audio continues at 80 kbit/s (${at80.audioPackets} packets in 6 s)`);
+  assert.ok(at80.concealed < 0.1, `audio intelligible at 80 kbit/s (concealed ${(at80.concealed * 100).toFixed(2)} %)`);
+
+  // Release: video comes back by itself, up to the full layer.
+  await Mx.post(server.url + '/debug/impair', { pid: gp, up: {}, down: {} });
+  const tr = Date.now();
+  await waitFor(async () => !(await C.view(guest.page)).videoPaused || null, { timeout: 20000, what: 'video resumes' });
+  const resumeMs = Date.now() - tr;
+  await waitFor(async () => {
+    const s = await Mx.fromPid(guest.page, hp);
+    return s && s.videoWidth >= clean.width ? s : null;
+  }, { timeout: 30000, what: 'full layer again' });
+  const fullMs = Date.now() - tr;
+  const back = await windowStats(guest.page, hp, 4000);
+  console.log(`  released: ${fmt(back)} (resumed after ${resumeMs} ms, full layer after ${fullMs} ms)`);
+  assert.ok(back.fps >= 15 && back.width >= clean.width, 'full video again');
+});

@@ -2395,6 +2395,7 @@ dependencies = [
 name = "wtg-sfu"
 version = "2.0.0"
 dependencies = [
+ "serde",
  "str0m",
  "tracing",
  "wtg-proto",

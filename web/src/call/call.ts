@@ -265,7 +265,7 @@ function startEngine(): void {
     type: 'init', url: wsUrl(), room, name: myName(),
     hostToken: ROLE === 'host' ? (hostInfo()?.token ?? null) : null,
     sessionToken: session.get('session-' + room),
-    build: BUILD, media: peer.supported(), seed, red: true, simulcast: false,
+    build: BUILD, media: peer.supported(), seed, red: true, simulcast: true,
   });
   shell.handle({ type: 'media_state', mic: M.mic && M.hasA, cam: M.cam && M.hasV });
   shell.handle({ type: 'connect' });
