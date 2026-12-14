@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>WTG Präsentation live</title>
+<meta name="claude:search" content="Präsentations-Website von Work and Travel Guide mit 19 Folien zum Work and Travel in Australien. Der Präsentierer blättert mit Pfeiltasten oder Klicker und wechselt jederzeit mit B oder Punkt in eine ruhige Face-to-Face-Ansicht; der Wechsel läuft über eine große Logo-Animation, bei der der Logo-Pin landet und man durch seine Sonne fliegt. Eine Art Keynote im Browser mit eingebautem Videocall: der Gast kommt per Link dazu, sieht die Folien live und beide sehen sich mit Kamera.">
+<link rel="preload" href="schrift/Switzer-Extrabold.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+
+  <section id="deck" aria-label="Präsentation">
+    <div id="stage" aria-live="polite"></div>
+  </section>
+
+  <section id="f2f" aria-label="Face to Face">
+    <div class="world">
+      <div class="sky"></div>
+      <div class="halo"></div>
+      <div class="sun"></div>
+      <div class="sea"></div>
+      <div class="refl"></div>
+      <div class="birds"></div>
+      <div class="isle"></div>
+      <div class="grain"></div>
+      <div class="mini" aria-label="Work and Travel Guide"></div>
+      <div class="say">
+        <p class="eyebrow"><i></i><span>Face to Face</span></p>
+        <h1><span class="l1">Lass uns</span><span class="l2">reden.</span></h1>
+      </div>
+      <figure class="cam"><video id="camvid" playsinline muted></video><figcaption>Kamera wird gestartet …</figcaption></figure>
+      <div class="cams" aria-label="Kameras im Gespräch"></div>
+    </div>
+  </section>
+
+  <div id="people" aria-hidden="true"></div>
+
+  <div id="veil"></div>
+  <div id="rim"></div>
+  <div id="fx" aria-hidden="true">
+    <div class="shadow"></div>
+    <div class="rays"></div>
+    <div class="glow"></div>
+    <div class="rings"><i></i><i></i><i></i></div>
+    <div class="lockup"><div class="pin"></div><div class="word"></div></div>
+    <canvas class="sparks"></canvas>
+  </div>
+
+  <div id="progress"><i></i></div>
+
+  <nav id="ctl" aria-label="Steuerung">
+    <button id="b-prev" title="Zurück (←)" aria-label="Zurück">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <span id="count">1 / 19</span>
+    <button id="b-next" title="Weiter (→)" aria-label="Weiter">
+      <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    <span class="sep"></span>
+    <button id="b-f2f" class="main" title="Face to Face (B)"><span class="pinico"></span><b>Face to Face</b></button>
+    <button id="b-mic" title="Mikrofon an/aus (M)" aria-label="Mikrofon" aria-pressed="true">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/><path class="slash" d="M4 4l16 16"/></svg></button>
+    <button id="b-cam" title="Kamera an/aus (K)" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2.5"/><path d="M16 11l5-3v8l-5-3z"/></svg></button>
+    <button id="b-grid" title="Übersicht (G)" aria-label="Übersicht">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+    <button id="b-full" title="Vollbild (F)" aria-label="Vollbild">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button id="b-help" title="Tasten (H)" aria-label="Hilfe">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4M12 16.6v.2"/></svg></button>
+    <button id="b-call" class="callbtn" title="Videocall"><svg viewBox="0 0 24 24"><path d="M5 4.5h3.2l1.6 4-2 1.3a10 10 0 0 0 6.4 6.4l1.3-2 4 1.6V19a1.5 1.5 0 0 1-1.6 1.5A16 16 0 0 1 3.5 6.1 1.5 1.5 0 0 1 5 4.5z"/></svg><b>Call</b></button>
+  </nav>
+
+  <div id="callbar" hidden><i></i><span></span><button id="cb-copy" class="pill">Gast-Link kopieren</button></div>
+  <div id="knock" aria-live="polite"></div>
+
+  <div id="setup" class="panel" hidden>
+    <div class="scard" role="dialog" aria-labelledby="s-h">
+      <div class="sprev">
+        <video id="svid" playsinline muted autoplay></video>
+        <div class="soff"><span>Deine Kamera ist noch aus</span></div>
+        <div class="smeter" title="Mikrofon"><i></i></div>
+      </div>
+      <div class="sform">
+        <p class="eyebrow"><i></i><span class="s-eye">Videocall</span></p>
+        <h2 id="s-h" class="s-h">Schön, dass du da bist.</h2>
+        <p class="s-sub"></p>
+        <label class="fld s-name"><span>Dein Name</span><input id="sname" maxlength="40" autocomplete="given-name" placeholder="Vorname"></label>
+        <div class="fld s-link"><span>Link für deinen Gast</span>
+          <div class="row"><input id="slink" readonly aria-label="Link für deinen Gast"><button id="scopy" class="pill">Kopieren</button></div>
+          <a id="swa" class="lnk" target="_blank" rel="noopener">Per WhatsApp schicken</a> · <button id="snew" class="lnk">Neuen Link machen</button></div>
+        <div class="s-dev" hidden>
+          <label class="fld"><span>Kamera</span><select id="scam"></select></label>
+          <label class="fld"><span>Mikrofon</span><select id="smic"></select></label>
+        </div>
+        <div class="s-btns">
+          <button id="sallow" class="bigbtn">Kamera und Mikro einschalten</button>
+          <button id="sgo" class="bigbtn" hidden>Jetzt beitreten</button>
+          <button id="salt" class="lnk">Ohne Kamera weiter</button>
+        </div>
+        <p class="s-state" role="status"></p>
+        <button id="sclose" class="x" aria-label="Schließen">×</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="grid" class="panel" hidden><div class="gridin"></div></div>
+
+  <div id="help" class="panel" hidden>
+    <div class="card">
+      <h2>So steuerst du die Präsentation</h2>
+      <dl>
+        <dt>→ · Leertaste · Klicker</dt><dd>weiter</dd>
+        <dt>←</dt><dd>zurück</dd>
+        <dt>B oder .</dt><dd>Face to Face – und wieder zurück zur Folie (auch die „Bild aus“-Taste am Klicker)</dd>
+        <dt>K</dt><dd>eigenes Kamerabild in der Face-to-Face-Ansicht an oder aus</dd>
+        <dt>G</dt><dd>Übersicht aller Folien</dd>
+        <dt>Zahl, dann Enter</dt><dd>zu dieser Folie springen</dd>
+        <dt>F</dt><dd>Vollbild</dd>
+        <dt>H</dt><dd>diese Hilfe</dd>
+        <dt>Call-Knopf</dt><dd>Videocall starten: dein Gast bekommt einen Link, sieht die Folien live und ihr seht euch</dd>
+        <dt>M</dt><dd>im Call: Mikrofon an oder aus</dd>
+      </dl>
+      <p>Die Leiste unten erscheint nur, wenn du die Maus bewegst.</p>
+      <button class="close">Verstanden</button>
+    </div>
+  </div>
+
+  <div id="toast" role="status"></div>
+</div>
+
+<script src="logo.js"></script>
+<script src="deck.js"></script>
+<script src="app.js"></script>
+<script src="lib/peerjs.min.js"></script>
+<script src="call.js"></script>
+</body>
+</html>
