@@ -17,6 +17,7 @@ test-hooks = ["wtg-sfu/test-hooks"]
 wtg-proto.workspace = true
 wtg-room.workspace = true
 wtg-sfu.workspace = true
+str0m.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true

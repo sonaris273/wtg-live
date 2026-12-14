@@ -11,6 +11,7 @@ mod control;
 #[cfg(feature = "test-hooks")]
 mod debug;
 mod http;
+mod media;
 mod relay;
 mod secret;
 mod state;
@@ -88,7 +89,9 @@ async fn run(cfg: config::Config) -> Result<(), String> {
     let mut epoch = [0u8; 16];
     rand::fill(&mut epoch);
     let epoch = wtg_proto::ids::chars_from_bytes(&epoch, 8);
-    let media_plane = false; // The SFU is attached in M2.
+    let media =
+        if cfg.media { Some(media::Media::bind(&cfg.udp_bind, cfg.udp_port, &cfg.public_ips).await?) } else { None };
+    let media_plane = media.is_some();
     let room_cfg = wtg_room::Config {
         max_participants: cfg.limits.participants_per_room,
         max_waiting: cfg.limits.waiting_per_room,
@@ -113,6 +116,12 @@ async fn run(cfg: config::Config) -> Result<(), String> {
         summary_dir: cfg.summary_dir.clone(),
         conn_pid: HashMap::new(),
     };
+    let mut actor = actor;
+    if let Some(m) = media {
+        let (media_tx, media_rx) = mpsc::channel(media::MEDIA_QUEUE);
+        actor.media = Some(media_tx);
+        tokio::spawn(m.run(media_rx, ctl_tx.clone()));
+    }
     let actor_task = tokio::spawn(actor.run(ctl_rx));
 
     let st = Arc::new(state::AppState {

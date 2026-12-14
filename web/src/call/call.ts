@@ -73,6 +73,7 @@ function addPerson(id: string, name: string, self: boolean): Person {
   if (self || !meC) { cams.appendChild(card); rail.appendChild(bub); } else { cams.insertBefore(card, meC); rail.insertBefore(bub, meB); }
   people.set(id, p);
   setName(p, name);
+  if (!self) attach(id, peer.streamOf(id));
   paint(p); layout();
   return p;
 }
@@ -161,6 +162,25 @@ function reportLayout(): void {
   }, 150);
 }
 
+/** The own talking ring comes from a local analyser (remote rings come from the server's `speakers`). */
+let meter: { track: MediaStreamTrack; an: AnalyserNode; buf: Float32Array<ArrayBuffer> } | null = null;
+let selfTalk = false;
+function selfLevel(): void {
+  const me = V?.pid; const tr = M.real?.getAudioTracks()[0];
+  if (!A.S.call || !me || !tr || !M.mic) { if (selfTalk && me) setTalking(me, false); selfTalk = false; return; }
+  if (!meter || meter.track !== tr) {
+    const ac = audioCtx(); if (!ac) return;
+    const an = ac.createAnalyser(); an.fftSize = 512;
+    ac.createMediaStreamSource(new MediaStream([tr])).connect(an);
+    meter = { track: tr, an, buf: new Float32Array(new ArrayBuffer(512 * 4)) };
+  }
+  meter.an.getFloatTimeDomainData(meter.buf);
+  let sum = 0; for (const x of meter.buf) sum += x * x;
+  const on = Math.sqrt(sum / meter.buf.length) > 0.02;
+  if (on !== selfTalk) { selfTalk = on; setTalking(me, on); }
+}
+setInterval(selfLevel, 150);
+
 /* ---------- Sound (when the browser plays only after a tap) ---------- */
 let soundCard: HTMLElement | null = null;
 function needSound(): void {
@@ -239,13 +259,13 @@ function startEngine(): void {
   V = null;
   if (!room) return;
   shell = new Shell(onCommand);
-  peer.bind(shell);
+  peer.bind(shell, attach, setTalking);
   const seed = crypto.getRandomValues(new Uint32Array(1))[0] ?? 1;
   shell.handle({
     type: 'init', url: wsUrl(), room, name: myName(),
     hostToken: ROLE === 'host' ? (hostInfo()?.token ?? null) : null,
     sessionToken: session.get('session-' + room),
-    build: BUILD, media: peer.supported(), seed, red: true, simulcast: true,
+    build: BUILD, media: peer.supported(), seed, red: true, simulcast: false,
   });
   shell.handle({ type: 'media_state', mic: M.mic && M.hasA, cam: M.cam && M.hasV });
   shell.handle({ type: 'connect' });
@@ -602,6 +622,8 @@ export function init(app: AppApi): void {
     return false;
   };
   hooks.boot = () => {
+    // A presenter page that is already back in the call (after a reload) keeps the call's slide.
+    if (ROLE === 'host' && enteredCall) { A.ui(); tryApply(); return true; }
     if (ROLE !== 'guest') return false;
     A.closePanels();
     // Back after a reload: the call (and its entrance) may already be running.
@@ -647,7 +669,7 @@ export function init(app: AppApi): void {
   // Test and debugging hook: the view only, no tokens.
   (window as unknown as { __wtgCall: unknown }).__wtgCall = {
     view: () => V, role: ROLE, state: () => ({ i: A.S.i, mode: A.S.mode, busy: A.S.busy, call: A.S.call }), room: () => room, entered: () => enteredCall,
-    dropSocket: () => shell?.dropSocket(), log: () => shell?.log ?? [], peer: () => peer.debug(),
+    dropSocket: () => shell?.dropSocket(), log: () => shell?.log ?? [], peer: () => peer.debug(), stats: () => peer.stats(),
   };
   // The green room opens at once: socket (and in M2 the transport) are ready before the user is (spec 11.5).
   loadEngine().then(() => { if (room) startEngine(); }, () => setState(de.setup.noService, true));

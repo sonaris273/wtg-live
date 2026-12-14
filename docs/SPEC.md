@@ -858,3 +858,13 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
 10. **A call started by the presenter opens Face to Face; a presenter page returning after a reload adopts
     the call's current slide** instead of announcing its own (fresh) state. Otherwise a host reload would
     reset everyone to slide 1.
+11. **M2 forwards at frame level** (9.4 allows this for M2): `str0m` depacketises each incoming frame and
+    packetises it again per receiver. Packets of a video frame therefore leave the server when the frame
+    is complete, not one by one; audio (one packet per frame) is unaffected. RTP-level forwarding is
+    M3 work as the spec requires.
+12. **Only Opus and VP8 are negotiated in M2.** H.264 (9.4) is not offered yet: with frame-level forwarding
+    every receiver must decode the sender's codec, and all automated tests run on Chromium (VP8).
+    Revisit with simulcast in M3.
+13. **No batched socket syscalls yet** (9.6). One `recv_from`/`send_to` per datagram. The measured
+    forwarding delay is far inside the target; batching is a throughput optimisation for the capacity
+    target (≥ 50 calls per vCPU), which is not measured yet.

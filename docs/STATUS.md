@@ -47,9 +47,46 @@ Done but unverified:
 
 Open: nothing for the M1 acceptance criteria.
 
-## M2 — Media plane
+## M2 — Media plane (done, verified 2026-12-14)
 
-Not started.
+Decision gate (spec 18): audio and video forwarding through the custom SFU (`str0m` 0.26) is stable in
+Chromium in every run so far; no switch to LiveKit.
+
+Done and verified:
+- `wtg-sfu` (sans-IO): one ICE-lite `Rtc` per participant on one shared UDP socket, demultiplexed by source
+  address with STUN-username fallback; fixed m-line layout (mic, camera, receive slot pairs); slot binding
+  and `slots` events; msid rewrite so a slot's audio and video share one stream; RTP timestamp continuity
+  when a slot changes source; keyframe requests on admission, on new viewers, on receiver PLI and on
+  incoming loss, coalesced to one per 500 ms; nothing forwarded before admission or after leave;
+  speaker detection from the `ssrc-audio-level` extension (`speakers`, at most 5 Hz, on change).
+  `cargo test -p wtg-sfu` → 6 pass (in-memory `str0m` clients against the SFU logic).
+- Driver in `wtg-server` (`media.rs`): tokio task owning socket and SFU, bounded channels to the control
+  actor, forwarding-delay histogram `wtg_sfu_forward_seconds`.
+- Client transport `web/src/call/peer.ts`: executes `pc_*`, pre-warms in the green room (encodings inactive
+  until admitted), slot streams to tiles, `replaceTrack` for device changes, 1 s `getStats` samples to the
+  engine, join-time measurement.
+- Browser end-to-end with media (real Chromium, fake devices, real server):
+  `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test` → 15/15 pass (3 visual, 8 control,
+  4 media), run three times in a row with no failure. Media scenarios assert on `getStats` (audio packets
+  and energy, frames decoded, per slot): 1 (host + guest), 3 (three and four participants, slot maps,
+  everyone receives everyone, a leave frees the slot), 11 (mic/camera toggles, device switch without
+  renegotiation, join without devices), 6 media part (control socket down 3 s, media keeps flowing, same
+  transport afterwards).
+- Measured locally (loopback, Chromium, debug server build with optimised dependencies), written by the
+  suite to `$WTG_SCRATCH/measurements.json`:
+  - join "Jetzt beitreten" → first remote audio with energy, guest with pre-warmed transport and
+    immediate admission: 151–260 ms over 9 joins (target p50 ≤ 1.0 s, p95 ≤ 2.5 s); admission → audio
+    141–241 ms.
+  - server forwarding delay (packet read → forwarded packets handed to the kernel): p50 0.05 ms,
+    p99 0.18–0.24 ms over ~11,000 forwarding events (target p50 < 1 ms, p99 < 5 ms). Frame-level
+    forwarding (see deviations): for video this is measured from the packet that completes a frame.
+
+Done but unverified:
+- Firefox and Safari (manual checklist, M4). Real networks (only loopback here).
+- IPv6 candidates (code path exists, not tested).
+
+Open (planned for M3): simulcast and layer selection, RTP-level forwarding, RED, BWE allocation and
+`publish`, impairment simulator, batched socket syscalls.
 
 ## M3 — Quality and recovery
 

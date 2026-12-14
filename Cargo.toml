@@ -28,6 +28,7 @@ hmac = "0.12"
 sha2 = "0.10"
 base64 = "0.22"
 tracing = "0.1"
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
 
 [profile.release]
 lto = "thin"
@@ -41,3 +42,8 @@ lto = true
 panic = "abort"
 # wasm-bindgen needs the target_features section; wasm-opt strips afterwards.
 strip = false
+
+# Dependencies (crypto, str0m) are optimised even in debug builds: unoptimised SRTP is too slow for
+# browser tests against a debug server.
+[profile.dev.package."*"]
+opt-level = 2

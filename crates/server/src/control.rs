@@ -37,8 +37,7 @@ pub enum Req {
     Closed {
         conn: ConnId,
     },
-    /// Events from the SFU driver (attached in M2).
-    #[allow(dead_code)]
+    /// Events from the SFU driver.
     Media(MediaEvent),
     CreateRoom {
         reply: oneshot::Sender<(RoomId, String)>,
