@@ -50,6 +50,8 @@ const AUDIO_COST: f64 = 110_000.0;
 /// suspends layers its uplink cannot carry) and is tried again after `LAYER_RETRY`.
 const LAYER_GRACE: Duration = Duration::from_secs(2);
 const LAYER_RETRY: Duration = Duration::from_secs(10);
+/// Packets a gap in received audio may hold later frames back (see the `Rtc` set-up).
+const AUDIO_REORDER: usize = 3;
 /// No packet from a participant for this long is an outage: the allocation freezes, and when packets
 /// return the downlink estimator restarts from the estimate before the outage.
 const OUTAGE_AFTER: Duration = Duration::from_secs(1);
@@ -601,6 +603,11 @@ impl Sfu {
                 // (spec 9.3, 11.3).
                 .enable_opus(true, true)
                 .set_red_distances(&[1, 2])
+                // A gap in the microphone stream is held for at most AUDIO_REORDER packets (str0m's
+                // default, 15 = 300 ms, held every unrecoverable loss and released a burst that cost
+                // the receiver 90 ms of concealment each and a larger jitter buffer). Losses that RED
+                // repairs are filled from the next packet, so they need no hold.
+                .set_reordering_size_audio(AUDIO_REORDER)
                 .enable_vp8(true)
                 // Send-side estimation of the downlink, fed by the client's transport-wide feedback,
                 // with probing towards the rate the allocation wants (spec 9.5).
@@ -801,6 +808,12 @@ impl Sfu {
         let room = sp.room.clone();
         if !self.is_admitted(&room, src) {
             return;
+        }
+        if is_audio {
+            // Per-frame evidence for audio under loss (enable with `wtg_sfu::audio=trace`).
+            tracing::trace!(target: "wtg_sfu::audio", %src, ts = d.time.numer(), seq = **d.seq_range.start(),
+                seq_end = **d.seq_range.end(), held_us = now.saturating_duration_since(d.network_time).as_micros() as u64,
+                len = d.data.len(), "audio frame");
         }
         let layer = if is_video { sp.layer_of(d.rid) } else { Some(0) };
         let Some(layer) = layer else { return };
@@ -1069,6 +1082,8 @@ impl Sfu {
             target = target.min(est);
         }
         p.rtc.bwe().set_bitrate(Bitrate::bps(0), Bitrate::bps(target));
+        tracing::trace!(target: "wtg_sfu::alloc", %pid, raw, est, sent = p.sent.rate.unwrap_or(0.0) as u64, target,
+            starved = a.starved, used = a.used, desired = a.desired, steps = ?a.steps, "allocation");
         let weak = if a.starved {
             p.ok_since = None;
             true

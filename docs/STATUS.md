@@ -88,7 +88,7 @@ Done but unverified:
 Open (planned for M3): simulcast and layer selection, RTP-level forwarding, RED, BWE allocation and
 `publish`, impairment simulator, batched socket syscalls.
 
-## M3 — Quality and recovery (done except intermittent failures in scenarios 9 and 10, see below; 2026-12-14)
+## M3 — Quality and recovery (scenario 9 fixed 2026-12-14; scenario 10 see below)
 
 Verify:
 - `cargo test --workspace` (sfu 19 pass incl. allocation and simulcast tests).
@@ -136,11 +136,19 @@ resumed in 10.6–14.6 s in earlier runs but took more than the test's 20 s in r
 stretches this. The spec gives no time bound ("video returning by itself"); the 20 s bound is the test's
 and was not changed. Not fixed.
 
-Known intermittent failure: **scenario 9** (random loss) fails in some runs on the uplink direction at
-10 % loss. Uplink audio concealment over about 14 runs: 0.25–3.65 % at 10 % loss (threshold 2 %; failed
-in about 4 runs, last in run 4 with 3.20 %), 1.6–3.9 % at 20 % loss (threshold 5 %; never failed). Downlink 0–1.55 %. Most likely
-cause (unconfirmed): frames recovered from RED arrive late and NetEQ conceals before they arrive. Uplink RED
-is in use (see above). The threshold was not changed.
+Scenario 9 (random loss) **fixed** on 2026-12-14. Root cause, from a per-frame trace at the SFU
+(`wtg_sfu::audio=trace`) and the receiver's `getStats` under 10 % uplink loss: `str0m` held every frame
+behind an unrepairable loss for up to 15 packets (300 ms; 74 of 978 frames held 60–300 ms), then released
+them in a burst; the receiver concealed ~93 ms per event and its jitter-buffer target rose from 20 to
+~160 ms (concealment 3.24 %). RED repairs did not reorder anything (0 frames out of order). The hold is now
+3 packets (`AUDIO_REORDER`, deviation 21); the same probe gives 0.5–1.2 %. Unit test
+`a_lost_audio_packet_holds_later_frames_back_for_at_most_a_few_packets` (fails with the old value).
+Scenario 9 then passed 10 times in a row
+(`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node --experimental-strip-types --test --test-name-pattern "scenario 9" quality.test.cjs`):
+uplink concealment 0.17–1.83 % at 10 % loss (threshold 2 %), 2.07–4.23 % at 20 % (threshold 5 %);
+downlink 0–0.45 % at 10 % and 0.12–1.13 % at 20 % (before: 0–1.55 % over both). The remaining uplink
+concealment is mostly double losses: Chromium sends one level of RED, so two lost packets in a row (1 % of
+packets at 10 % loss, 4 % at 20 %) cannot be repaired anywhere.
 
 Deviations 14–17 in `docs/SPEC.md` (frame-level forwarding kept; temporal dropping only as instant
 reaction; lowest layer always on; scenario 7 does not cause an ICE restart in Chromium).

@@ -32,6 +32,8 @@ struct World {
     clients: Vec<Client>,
     events: Vec<MediaEvent>,
     room: RoomId,
+    /// Drops the next RTP packet from this address with this payload type on its way to the SFU.
+    drop_next: Option<(SocketAddr, u8)>,
 }
 
 fn pid(n: u8) -> Pid {
@@ -42,7 +44,14 @@ impl World {
     fn new() -> Self {
         let now = Instant::now();
         let sfu = Sfu::new(SfuConfig { candidates: vec![SFU_ADDR.parse().unwrap()] }, crypto());
-        Self { now, sfu, clients: vec![], events: vec![], room: RoomId::parse("abcdefghjkmn").unwrap() }
+        Self {
+            now,
+            sfu,
+            clients: vec![],
+            events: vec![],
+            room: RoomId::parse("abcdefghjkmn").unwrap(),
+            drop_next: None,
+        }
     }
 
     /// A client with microphone, camera and `slots` receive slots; sends its offer.
@@ -148,6 +157,16 @@ impl World {
             }
             for t in to_sfu {
                 moved = true;
+                if let Some((addr, pt)) = self.drop_next
+                    && t.source == addr
+                    && t.data.len() > 12
+                    && t.data[0] >> 6 == 2
+                    && !(192..=223).contains(&t.data[1])
+                    && t.data[1] & 0x7f == pt
+                {
+                    self.drop_next = None;
+                    continue;
+                }
                 self.sfu.handle_packet(self.now, t.source, t.destination, &t.data);
             }
             if !moved {
@@ -578,4 +597,38 @@ fn the_red_payload_type_of_the_microphone_line_is_read_from_the_offer() {
     assert_eq!(l.red_in, Some(63));
     let without = offer.replace("a=rtpmap:63 red/48000/2\r\n", "");
     assert_eq!(OfferLayout::parse(&without).unwrap().red_in, None);
+}
+
+#[test]
+fn a_lost_audio_packet_holds_later_frames_back_for_at_most_a_few_packets() {
+    let mut w = World::new();
+    let a = w.add_client(0, 1);
+    let b = w.add_client(1, 1);
+    w.connect();
+    w.join(a);
+    w.join(b);
+    let pt = {
+        let c = &mut w.clients[a];
+        *c.rtc.writer(c.audio_out).unwrap().payload_params().next().unwrap().pt()
+    };
+    let slot = w.clients[b].slots[0].0;
+    let mut k = 0;
+    w.run_for(Duration::from_secs(1), Duration::from_millis(20), |w| {
+        w.write_audio(a, k, -20);
+        k += 1;
+    });
+    // One packet of a's microphone is lost on the way to the SFU (no RED from this client: not
+    // recoverable). The frames after it must reach b within AUDIO_REORDER packets, not after
+    // str0m's default hold of 15 packets (300 ms).
+    w.drop_next = Some((w.clients[a].addr, pt));
+    let before = w.clients[b].got.get(&slot).map_or(0, Vec::len);
+    // 6 frames (120 ms) after the loss.
+    for _ in 0..6 {
+        w.write_audio(a, k, -20);
+        k += 1;
+        w.advance(Duration::from_millis(20));
+    }
+    assert!(w.drop_next.is_none(), "a packet was dropped");
+    let after = w.clients[b].got.get(&slot).map_or(0, Vec::len);
+    assert!(after - before >= 2, "frames after the gap reach b within 120 ms: got {}", after - before);
 }

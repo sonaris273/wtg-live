@@ -906,3 +906,13 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
 20. **The self-hosted coturn profile has no TURN over TLS on 443** (9.1 step 3). Caddy holds TCP 443 on the
     same machine, so the Compose profile serves TURN over UDP and TCP on port 3479 only. TURN over TLS 443 is
     available with relay mode `cloudflare`, or with coturn on a second IP address (not prepared).
+21. **Audio RED is not forwarded unchanged; the SFU repairs and re-protects it** (9.3). Audio stays on the
+    frame-level path: `str0m` unwraps the browser's RED, fills single losses from it, and the SFU sends
+    its own RED with two levels (distances 1 and 2) to every subscriber. Measured cause of the scenario 9
+    failures (10 % uplink loss, per-frame trace at the SFU and receiver stats): not RED handling, but
+    `str0m`'s default hold of up to 15 packets (300 ms) behind every loss that RED could not repair; the
+    released burst cost the receiver about 90 ms of concealment per event and raised its jitter buffer
+    target from 20 to about 160 ms. With the hold limited to 3 packets (`AUDIO_REORDER`) uplink
+    concealment fell from 3.24 % to 0.5–1.2 % in the same probe, with no frame held longer than 5 ms
+    behind a repaired loss. Pass-through would give receivers only the browser's single level of
+    redundancy instead of two, so it was not implemented.
