@@ -558,6 +558,7 @@ fn red_is_listed_first_on_the_microphone_line_of_the_answer() {
         slots: vec![(Some(Mid::from("2")), None)],
         fingerprint: "x".into(),
         rids: vec![],
+        red_in: Some(63),
     };
     let ans = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 63\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\n\
                a=rtpmap:63 red/48000/2\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 63\r\na=mid:2\r\n\
@@ -566,4 +567,15 @@ fn red_is_listed_first_on_the_microphone_line_of_the_answer() {
     assert!(out.contains("m=audio 9 UDP/TLS/RTP/SAVPF 63 111\r\na=mid:0\r\n"), "{out}");
     assert_eq!(out.matches("SAVPF 111 63").count(), 1, "receive slots unchanged");
     assert_eq!(out.len(), ans.len());
+}
+
+#[test]
+fn the_red_payload_type_of_the_microphone_line_is_read_from_the_offer() {
+    let offer = "v=0\r\na=fingerprint:sha-256 AA\r\nm=audio 9 UDP/TLS/RTP/SAVPF 63 111\r\na=mid:0\r\na=sendonly\r\n\
+                 a=rtpmap:63 red/48000/2\r\na=rtpmap:111 opus/48000/2\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:1\r\n\
+                 a=sendonly\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111 64\r\na=mid:2\r\na=recvonly\r\na=rtpmap:64 RED/48000/2\r\n";
+    let l = OfferLayout::parse(offer).unwrap();
+    assert_eq!(l.red_in, Some(63));
+    let without = offer.replace("a=rtpmap:63 red/48000/2\r\n", "");
+    assert_eq!(OfferLayout::parse(&without).unwrap().red_in, None);
 }

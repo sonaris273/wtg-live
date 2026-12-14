@@ -105,6 +105,8 @@ pub struct Counters {
     pub frames_in: u64,
     pub frames_out: u64,
     pub keyframe_requests: u64,
+    /// RTP packets received in RED format on a microphone line (uplink RED in use).
+    pub red_in: u64,
     pub transports: u64,
     pub transports_dropped: u64,
 }
@@ -174,6 +176,8 @@ struct Peer {
     level_at: Option<Instant>,
     /// As a publisher: simulcast layers, lowest first (empty: one layer), and their measured rates.
     rids: Vec<Rid>,
+    /// RED payload type the client offered for its microphone.
+    red_pt: Option<u8>,
     meters: Vec<Meter>,
     /// Whether the camera sends VP8 temporal layers (seen a frame with a layer index above 0).
     temporal: bool,
@@ -469,6 +473,15 @@ impl Sfu {
             self.counters.unmatched_in += 1;
             return;
         };
+        // RTP (not RTCP: second byte 192..=223) whose payload type is the offered RED: the header is not
+        // encrypted by SRTP, so this needs no decryption.
+        if let (Some(&b0), Some(&b1)) = (data.first(), data.get(1))
+            && b0 >> 6 == 2
+            && !(192..=223).contains(&b1)
+            && self.peers.get(&pid).and_then(|p| p.red_pt) == Some(b1 & 0x7f)
+        {
+            self.counters.red_in += 1;
+        }
         #[cfg(feature = "test-hooks")]
         match self.out.imp.judge(&pid, impair::Dir::Up, now, data.len()) {
             impair::Verdict::Drop => return,
@@ -616,6 +629,7 @@ impl Sfu {
                     level: -127.0,
                     level_at: None,
                     rids: vec![],
+                    red_pt: None,
                     meters: vec![Meter::default()],
                     temporal: false,
                     published: None,
@@ -654,6 +668,7 @@ impl Sfu {
         // The m-line layout is fixed by the client (spec 9.2).
         p.audio_in = layout.audio_in;
         p.video_in = layout.video_in;
+        p.red_pt = layout.red_in;
         let mut rids = layout.rids.clone();
         rids.sort_by_key(|r| rid_rank(r));
         let rids: Vec<Rid> = rids.iter().map(|r| Rid::from(r.as_str())).collect();

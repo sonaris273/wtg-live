@@ -67,7 +67,9 @@ test('scenario 9: 10 % and 20 % random loss, audio concealment stays low, video 
     const o = st.find(r => r.type === 'outbound-rtp' && r.kind === 'audio');
     return st.find(r => r.id === o?.codecId)?.mimeType;
   });
-  console.log(`  clean:      ${fmt(clean)}; guest microphone sends ${codec}`);
+  // Uplink RED in use? The SFU counts microphone packets that carry the offered RED payload type.
+  const red = (await Mx.metrics(server.url)).get('wtg_sfu_red_in_total') ?? 0;
+  console.log(`  clean:      ${fmt(clean)}; guest microphone sends ${codec} (stats); RED packets at the server so far: ${red}`);
   const res = {};
   for (const loss of [0.1, 0.2]) {
     // Loss on both legs of the guest (uplink and downlink), as on a bad mobile network.

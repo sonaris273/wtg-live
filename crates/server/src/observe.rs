@@ -114,6 +114,7 @@ pub fn sfu(c: &Counters) {
     metrics::counter!("wtg_sfu_frames_in_total").absolute(c.frames_in);
     metrics::counter!("wtg_sfu_frames_out_total").absolute(c.frames_out);
     metrics::counter!("wtg_keyframe_requests_total").absolute(c.keyframe_requests);
+    metrics::counter!("wtg_sfu_red_in_total").absolute(c.red_in);
     metrics::counter!("wtg_sfu_transports_total").absolute(c.transports);
     metrics::counter!("wtg_sfu_transports_dropped_total").absolute(c.transports_dropped);
 }

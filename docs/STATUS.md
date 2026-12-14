@@ -88,16 +88,17 @@ Done but unverified:
 Open (planned for M3): simulcast and layer selection, RTP-level forwarding, RED, BWE allocation and
 `publish`, impairment simulator, batched socket syscalls.
 
-## M3 — Quality and recovery (done except one intermittent failure in scenario 9, see below; 2026-12-14)
+## M3 — Quality and recovery (done except intermittent failures in scenarios 9 and 10, see below; 2026-12-14)
 
 Verify:
-- `cargo test --workspace` (sfu 18 pass incl. allocation and simulcast tests).
+- `cargo test --workspace` (sfu 19 pass incl. allocation and simulcast tests).
 - Full browser suite, from `e2e/` after `cargo build -p wtg-server --features test-hooks` (last build!) and
   `cd web && npm run build`: `NODE_PATH=/usr/local/lib/node_modules_global npm test`.
   Full runs on 2026-12-14 (21 tests, 22 with the M4 metrics test):
   run 1 21/21 pass; run 2 20/21 (scenario 7: `video resumes within 2 s of the network returning
   (1293 / 3026 ms)`; fixed, see below); after the fix run 3 (media + recovery files) 8/8, run 4 21/22
-  (scenario 9: `10 % loss, up: concealment 3.20 % <= 2 %`), run 5 22/22.
+  (scenario 9: `10 % loss, up: concealment 3.20 % <= 2 %`), run 5 22/22; after the uplink-RED counter
+  run 6 (quality file) 2/2, run 7 21/22 (scenario 10: `timeout waiting for video resumes: null`).
 
 Done and verified:
 - Impairment simulator (`test-hooks` only): per participant and direction loss (random and burst), delay,
@@ -111,8 +112,9 @@ Done and verified:
   across a layer switch, hidden tile gets no video).
 - `publish` control: the client applies the server's layer choice (`peer.ts`).
 - RED towards subscribers (distances 1 and 2), on at every rate. RED is listed first for the microphone in
-  the answer; whether Chromium then sends RED uplink is **not verified** (its stats still report
-  `audio/opus` as the codec).
+  the answer, and Chromium does send RED uplink: the SFU counts microphone packets with the offered RED
+  payload type (`wtg_sfu_red_in_total`, 1529 packets after the clean phase of scenario 9), although
+  Chromium's stats report `audio/opus` as the sender's codec.
 - Scenario 7 (5 s blackhole; audio back 65–343 ms, video 65–1509 ms). One run (run 2) took 3026 ms for
   video: the burst of frames after the outage made the receiver's delay-based estimate drop to 311 kbit/s
   and video paused for 2.5 s. Fix: after a pause in what the SFU sends to a participant, the estimator is
@@ -127,11 +129,18 @@ Done and verified:
   "Regional" (15 ms ± 5 ms added each way on every leg, RTT 33–40 ms): glass-to-glass p50 100–124 ms,
   p95 116–202 ms; mouth-to-ear p50 124–142 ms, p95 129–150 ms. Numbers in `$WTG_SCRATCH/latency.json`.
 
+Known intermittent failure: **scenario 10**, release step. After the 80 kbit/s cap is lifted, video
+resumed in 10.6–14.6 s in earlier runs but took more than the test's 20 s in run 7 (publish of `h` came
+18.5 s after the release). The estimate climbs back from ~180 kbit/s through allocation probes re-armed every
+4 s; `str0m` does not probe while its loss-based estimator is in a loss-limited state, which likely
+stretches this. The spec gives no time bound ("video returning by itself"); the 20 s bound is the test's
+and was not changed. Not fixed.
+
 Known intermittent failure: **scenario 9** (random loss) fails in some runs on the uplink direction at
 10 % loss. Uplink audio concealment over about 14 runs: 0.25–3.65 % at 10 % loss (threshold 2 %; failed
 in about 4 runs, last in run 4 with 3.20 %), 1.6–3.9 % at 20 % loss (threshold 5 %; never failed). Downlink 0–1.55 %. Most likely
-cause: frames recovered from RED arrive late and NetEQ conceals before they arrive; unconfirmed because
-uplink RED use by Chromium is not verified (see above). The threshold was not changed.
+cause (unconfirmed): frames recovered from RED arrive late and NetEQ conceals before they arrive. Uplink RED
+is in use (see above). The threshold was not changed.
 
 Deviations 14–17 in `docs/SPEC.md` (frame-level forwarding kept; temporal dropping only as instant
 reaction; lowest layer always on; scenario 7 does not cause an ICE restart in Chromium).
@@ -160,15 +169,17 @@ Done and verified:
 - `cargo deny check` (advisories, bans, licenses, sources): ok. `npm audit`: 0 vulnerabilities.
 - Docs: `docs/OPERATIONS.md`, `docs/LIES_MICH.md`, `docs/MANUAL_TESTS.md` (manual checklist written; no
   results recorded yet).
-- Soak: script `e2e/soak.cjs` (30 minutes, three participants); result recorded below once run.
+- Soak test passed: `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node soak.cjs` (30 minutes,
+  three participants, debug build with test hooks): media kept flowing in every 30-second interval,
+  server RSS 24.2 MB (first quarter after warm-up) to 25.3 MB (last quarter), CPU 6.88 % to 6.69 % of
+  one core.
 
 Done but unverified:
 - `Dockerfile`, `deploy/compose.yaml`, `deploy/Caddyfile`: no Docker daemon in this environment, so the image
   was never built and `docker compose up` was never run. The acceptance "`docker compose up` yields a working
   call on a clean machine" is therefore **not demonstrated**. Caddy's configuration was not validated (no
   `caddy` binary).
-- CI workflow `.github/workflows/ci.yml`: never run (runs only on GitHub).
-- Uplink RED from Chromium (see M3).
+- CI workflow `.github/workflows/ci.yml`: never run here (runs only on GitHub).
 
 Open:
 - First real deployment and a manual test round (`docs/MANUAL_TESTS.md`), including Safari, Firefox,
@@ -177,4 +188,5 @@ Open:
 
 ## M5 — Beyond Meet
 
-Not started.
+Not started. No M5 feature has a measurement yet, so none ships (spec 18: each feature only with its
+measurement).

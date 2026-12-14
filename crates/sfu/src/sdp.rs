@@ -15,6 +15,8 @@ pub struct OfferLayout {
     pub fingerprint: String,
     /// Simulcast layers the camera offers (`a=rid:<id> send`), in offer order; empty = one layer.
     pub rids: Vec<String>,
+    /// Payload type of RED on the microphone line, if offered.
+    pub red_in: Option<u8>,
 }
 
 #[derive(Debug)]
@@ -23,6 +25,7 @@ struct Section {
     mid: Option<String>,
     dir: String,
     rids: Vec<String>,
+    red_pt: Option<u8>,
 }
 
 fn sections(sdp: &str) -> (Vec<Section>, String) {
@@ -32,7 +35,7 @@ fn sections(sdp: &str) -> (Vec<Section>, String) {
         let line = line.trim_end();
         if let Some(rest) = line.strip_prefix("m=") {
             let kind = rest.split(' ').next().unwrap_or("").to_string();
-            out.push(Section { kind, mid: None, dir: "sendrecv".into(), rids: vec![] });
+            out.push(Section { kind, mid: None, dir: "sendrecv".into(), rids: vec![], red_pt: None });
         } else if let Some(m) = line.strip_prefix("a=mid:") {
             if let Some(s) = out.last_mut() {
                 s.mid = Some(m.to_string());
@@ -41,6 +44,13 @@ fn sections(sdp: &str) -> (Vec<Section>, String) {
             let mut it = r.split(' ');
             if let (Some(id), Some("send"), Some(s)) = (it.next(), it.next(), out.last_mut()) {
                 s.rids.push(id.to_string());
+            }
+        } else if let Some(r) = line.strip_prefix("a=rtpmap:") {
+            if let Some((pt, codec)) = r.split_once(' ')
+                && codec.to_ascii_lowercase().starts_with("red/")
+                && let Some(s) = out.last_mut()
+            {
+                s.red_pt = s.red_pt.or(pt.parse().ok());
             }
         } else if let Some(f) = line.strip_prefix("a=fingerprint:") {
             if fingerprint.is_empty() {
@@ -74,7 +84,8 @@ impl OfferLayout {
             i += 2;
         }
         let rids = secs.get(1).map(|s| s.rids.clone()).unwrap_or_default();
-        Some(Self { audio_in, video_in, slots, fingerprint, rids })
+        let red_in = secs.first().and_then(|s| s.red_pt);
+        Some(Self { audio_in, video_in, slots, fingerprint, rids, red_in })
     }
 
     fn slot_of(&self, mid: &str) -> Option<usize> {
