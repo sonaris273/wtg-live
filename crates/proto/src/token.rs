@@ -4,7 +4,7 @@
 //! Room ids carry 4 check characters derived from the same key, so the server can tell a room
 //! id it issued from a guessed one without keeping a database.
 
-use crate::ids::{chars_from_bytes, CallId, Pid, RoomId};
+use crate::ids::{CallId, Pid, RoomId, chars_from_bytes};
 use crate::msg::Role;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
@@ -111,9 +111,7 @@ impl Keys {
         }
         let (body, sig) = token.split_once('.').ok_or(TokenError::Malformed)?;
         let sig = B64.decode(sig).map_err(|_| TokenError::Malformed)?;
-        self.mac(b"token:", body.as_bytes())
-            .verify_slice(&sig)
-            .map_err(|_| TokenError::BadSignature)?;
+        self.mac(b"token:", body.as_bytes()).verify_slice(&sig).map_err(|_| TokenError::BadSignature)?;
         let json = B64.decode(body).map_err(|_| TokenError::Malformed)?;
         let p: TokenPayload = serde_json::from_slice(&json).map_err(|_| TokenError::Malformed)?;
         if now >= p.exp {

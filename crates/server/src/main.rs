@@ -12,9 +12,15 @@ struct App {
 }
 
 impl http::HealthSource for App {
-    fn rooms(&self) -> u64 { 0 }
-    fn participants(&self) -> u64 { 0 }
-    fn uptime_secs(&self) -> u64 { self.started.elapsed().as_secs() }
+    fn rooms(&self) -> u64 {
+        0
+    }
+    fn participants(&self) -> u64 {
+        0
+    }
+    fn uptime_secs(&self) -> u64 {
+        self.started.elapsed().as_secs()
+    }
 }
 
 #[tokio::main]

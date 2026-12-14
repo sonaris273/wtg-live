@@ -53,7 +53,17 @@ impl H {
     }
     fn hello(&mut self, conn: ConnId, room: &RoomId, name: &str, token: Option<String>) -> Vec<Output> {
         self.go(Input::Open { conn });
-        self.msg(conn, ClientMsg::Hello { proto: PROTO_VERSION, room: room.to_string(), name: name.into(), token, build: "t".into(), caps: Caps::default() })
+        self.msg(
+            conn,
+            ClientMsg::Hello {
+                proto: PROTO_VERSION,
+                room: room.to_string(),
+                name: name.into(),
+                token,
+                build: "t".into(),
+                caps: Caps::default(),
+            },
+        )
     }
 }
 
@@ -115,7 +125,17 @@ fn guest_in(h: &mut H, host: ConnId, conn: ConnId, room: &RoomId, name: &str) ->
 fn unknown_and_malformed_rooms_are_rejected() {
     let mut h = H::new();
     h.go(Input::Open { conn: 1 });
-    let out = h.msg(1, ClientMsg::Hello { proto: 1, room: "abcd-efgh-jkmn".into(), name: "x".into(), token: None, build: "".into(), caps: Caps::default() });
+    let out = h.msg(
+        1,
+        ClientMsg::Hello {
+            proto: 1,
+            room: "abcd-efgh-jkmn".into(),
+            name: "x".into(),
+            token: None,
+            build: "".into(),
+            caps: Caps::default(),
+        },
+    );
     assert_eq!(error_code(&out, 1), Some(ErrorCode::RoomNotFound));
     assert!(closed(&out, 1));
 }
@@ -125,7 +145,17 @@ fn old_client_is_told_to_reload() {
     let mut h = H::new();
     let (room, _) = h.room();
     h.go(Input::Open { conn: 1 });
-    let out = h.msg(1, ClientMsg::Hello { proto: 0, room: room.to_string(), name: "x".into(), token: None, build: "".into(), caps: Caps::default() });
+    let out = h.msg(
+        1,
+        ClientMsg::Hello {
+            proto: 0,
+            room: room.to_string(),
+            name: "x".into(),
+            token: None,
+            build: "".into(),
+            caps: Caps::default(),
+        },
+    );
     assert_eq!(error_code(&out, 1), Some(ErrorCode::ProtoVersion));
 }
 
@@ -209,7 +239,11 @@ fn guest_cannot_do_host_actions() {
     let mut h = H::new();
     let (room, _, hpid, _) = host_live(&mut h, 1);
     let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
-    for m in [ClientMsg::Present { slide: 3, mode: Mode::Deck, how: How::Step }, ClientMsg::End, ClientMsg::Deny { pid: hpid.clone() }] {
+    for m in [
+        ClientMsg::Present { slide: 3, mode: Mode::Deck, how: How::Step },
+        ClientMsg::End,
+        ClientMsg::Deny { pid: hpid.clone() },
+    ] {
         let out = h.msg(2, m);
         assert_eq!(error_code(&out, 2), Some(ErrorCode::Unauthorized));
     }
@@ -272,7 +306,9 @@ fn guest_socket_loss_marks_reconnecting_then_removes() {
         h.msg(1, ClientMsg::Ping { ts: 0.0 });
         out.extend(h.advance(1000));
     }
-    assert!(sent(&out, 1).iter().any(|m| matches!(m, ServerMsg::Roster { left, .. } if left.iter().any(|l| l.pid == gpid && l.reason == "timeout"))));
+    assert!(sent(&out, 1).iter().any(
+        |m| matches!(m, ServerMsg::Roster { left, .. } if left.iter().any(|l| l.pid == gpid && l.reason == "timeout"))
+    ));
 }
 
 #[test]
@@ -326,6 +362,23 @@ fn end_call_invalidates_admissions() {
     assert!(out.iter().any(|o| matches!(o, Output::Summary(_))));
     let out = h.hello(3, &room, "Anna", Some(gsession));
     assert_eq!(error_code(&out, 3), Some(ErrorCode::CallEnded));
+}
+
+/// Found by `wtg-sim`: a guest knocking while the host ends the call must not be lost.
+#[test]
+fn knock_survives_end_of_call_and_shows_in_the_next_call() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let out = h.hello(2, &room, "Anna", None);
+    let (gpid, _) = welcome(&out, 2);
+    h.msg(2, ClientMsg::Knock);
+    h.msg(1, ClientMsg::End);
+    // The admit arrives after the end: nothing happens, the guest keeps knocking.
+    h.msg(1, ClientMsg::Admit { pid: gpid.clone() });
+    assert_eq!(h.s.debug_knocking(&room), vec![gpid.clone()]);
+    // The host starts the next call: the knock is shown again.
+    let out = h.msg(1, ClientMsg::Knock);
+    assert!(sent(&out, 1).iter().any(|m| matches!(m, ServerMsg::Knock { pid, .. } if *pid == gpid)));
 }
 
 #[test]
@@ -390,7 +443,12 @@ fn unload_leave_has_grace_for_reload() {
     assert!(joined_session(&out2, 3).is_some());
     let mut out3 = h.advance(6000);
     out3.extend(out1);
-    assert!(!sent(&out3, 1).iter().any(|m| matches!(m, ServerMsg::Roster { left, .. } if left.iter().any(|l| l.pid == gpid))), "reload within grace keeps the guest");
+    assert!(
+        !sent(&out3, 1)
+            .iter()
+            .any(|m| matches!(m, ServerMsg::Roster { left, .. } if left.iter().any(|l| l.pid == gpid))),
+        "reload within grace keeps the guest"
+    );
 }
 
 #[test]

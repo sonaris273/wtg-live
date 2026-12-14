@@ -116,26 +116,63 @@ impl Config {
     /// Applies `WTG_*` overrides. Lists are comma-separated.
     pub fn apply_env(&mut self, get: impl Fn(&str) -> Option<String>) -> Result<(), String> {
         let list = |v: String| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect::<Vec<_>>();
-        if let Some(v) = get("WTG_PUBLIC_URL") { self.public_url = v; }
-        if let Some(v) = get("WTG_HTTP_LISTEN") { self.http_listen = v; }
-        if let Some(v) = get("WTG_UDP_PORT") { self.udp_port = v.parse().map_err(|_| "WTG_UDP_PORT")?; }
-        if let Some(v) = get("WTG_UDP_BIND") { self.udp_bind = v; }
-        if let Some(v) = get("WTG_PUBLIC_IPS") {
-            self.public_ips = list(v).iter().map(|s| s.parse().map_err(|_| format!("WTG_PUBLIC_IPS: {s}"))).collect::<Result<_, _>>()?;
+        if let Some(v) = get("WTG_PUBLIC_URL") {
+            self.public_url = v;
         }
-        if let Some(v) = get("WTG_HOST_CODES") { self.host_codes = list(v); }
-        if let Some(v) = get("WTG_SECRET_FILE") { self.secret_file = v.into(); }
-        if let Some(v) = get("WTG_WEB_ROOT") { self.web_root = v.into(); }
-        if let Some(v) = get("WTG_SUMMARY_DIR") { self.summary_dir = Some(v.into()); }
-        if let Some(v) = get("WTG_LOG_LEVEL") { self.log_level = v; }
-        if let Some(v) = get("WTG_LOG_JSON") { self.log_json = v == "1" || v == "true"; }
-        if let Some(v) = get("WTG_METRICS_TOKEN") { self.metrics_token = Some(v); }
-        if let Some(v) = get("WTG_RELAY_MODE") { self.relay.mode = v; }
-        if let Some(v) = get("WTG_RELAY_URLS") { self.relay.urls = list(v); }
-        if let Some(v) = get("WTG_RELAY_SECRET") { self.relay.secret = Some(v); }
-        if let Some(v) = get("WTG_CLOUDFLARE_KEY_ID") { self.relay.cloudflare_key_id = Some(v); }
-        if let Some(v) = get("WTG_CLOUDFLARE_API_TOKEN") { self.relay.cloudflare_api_token = Some(v); }
-        if let Some(v) = get("WTG_MAX_PARTICIPANTS") { self.limits.participants_per_room = v.parse().map_err(|_| "WTG_MAX_PARTICIPANTS")?; }
+        if let Some(v) = get("WTG_HTTP_LISTEN") {
+            self.http_listen = v;
+        }
+        if let Some(v) = get("WTG_UDP_PORT") {
+            self.udp_port = v.parse().map_err(|_| "WTG_UDP_PORT")?;
+        }
+        if let Some(v) = get("WTG_UDP_BIND") {
+            self.udp_bind = v;
+        }
+        if let Some(v) = get("WTG_PUBLIC_IPS") {
+            self.public_ips = list(v)
+                .iter()
+                .map(|s| s.parse().map_err(|_| format!("WTG_PUBLIC_IPS: {s}")))
+                .collect::<Result<_, _>>()?;
+        }
+        if let Some(v) = get("WTG_HOST_CODES") {
+            self.host_codes = list(v);
+        }
+        if let Some(v) = get("WTG_SECRET_FILE") {
+            self.secret_file = v.into();
+        }
+        if let Some(v) = get("WTG_WEB_ROOT") {
+            self.web_root = v.into();
+        }
+        if let Some(v) = get("WTG_SUMMARY_DIR") {
+            self.summary_dir = Some(v.into());
+        }
+        if let Some(v) = get("WTG_LOG_LEVEL") {
+            self.log_level = v;
+        }
+        if let Some(v) = get("WTG_LOG_JSON") {
+            self.log_json = v == "1" || v == "true";
+        }
+        if let Some(v) = get("WTG_METRICS_TOKEN") {
+            self.metrics_token = Some(v);
+        }
+        if let Some(v) = get("WTG_RELAY_MODE") {
+            self.relay.mode = v;
+        }
+        if let Some(v) = get("WTG_RELAY_URLS") {
+            self.relay.urls = list(v);
+        }
+        if let Some(v) = get("WTG_RELAY_SECRET") {
+            self.relay.secret = Some(v);
+        }
+        if let Some(v) = get("WTG_CLOUDFLARE_KEY_ID") {
+            self.relay.cloudflare_key_id = Some(v);
+        }
+        if let Some(v) = get("WTG_CLOUDFLARE_API_TOKEN") {
+            self.relay.cloudflare_api_token = Some(v);
+        }
+        if let Some(v) = get("WTG_MAX_PARTICIPANTS") {
+            self.limits.participants_per_room = v.parse().map_err(|_| "WTG_MAX_PARTICIPANTS")?;
+        }
         Ok(())
     }
 }

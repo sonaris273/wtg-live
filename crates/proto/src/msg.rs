@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Role {
     Host,
     Guest,
@@ -16,6 +17,7 @@ pub enum Role {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum Mode {
     #[default]
     Deck,
@@ -25,6 +27,7 @@ pub enum Mode {
 /// How a slide change is animated: the normal wipe or a cross-fade jump.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum How {
     #[default]
     #[serde(alias = "")]
@@ -35,6 +38,7 @@ pub enum How {
 /// Per-participant connection state shown as a tile badge.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ConnState {
     #[default]
     Ok,
@@ -44,6 +48,7 @@ pub enum ConnState {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Caps {
     /// Client can send and receive media (false for stubbed tests).
     #[serde(default)]
@@ -58,6 +63,7 @@ pub struct Caps {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Tile {
     pub pid: Pid,
     pub w: u32,
@@ -67,6 +73,7 @@ pub struct Tile {
 /// One quality sample, sent every 5 s (spec 11.4). All fields optional.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct StatsSample {
     /// Round trip to the server, ms.
     pub rtt: Option<f32>,
@@ -174,6 +181,7 @@ pub enum ClientMsg {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct IceServer {
     pub urls: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,6 +192,7 @@ pub struct IceServer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Limits {
     pub max_participants: u32,
     /// Whether the server runs a media plane (false only in control-plane-only test builds).
@@ -192,6 +201,7 @@ pub struct Limits {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Member {
     pub pid: Pid,
     pub name: String,
@@ -204,6 +214,7 @@ pub struct Member {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Presentation {
     pub slide: u32,
     pub mode: Mode,
@@ -214,6 +225,7 @@ pub struct Presentation {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct SlotBinding {
     pub slot: u32,
     pub pid: Pid,
@@ -221,6 +233,7 @@ pub struct SlotBinding {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Speaker {
     pub pid: Pid,
     /// 0..=100
@@ -229,6 +242,7 @@ pub struct Speaker {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct LayerCtl {
     pub rid: String,
     pub active: bool,
@@ -246,6 +260,9 @@ pub enum ServerMsg {
         server_time: u64,
         limits: Limits,
         room: RoomId,
+        /// Identifies the server process. A client that sees it change rebuilds its media transport.
+        #[serde(default)]
+        epoch: String,
     },
     Waiting {
         host_online: bool,
@@ -321,6 +338,7 @@ pub enum ServerMsg {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct Left {
     pub pid: Pid,
     /// `leave` (hung up), `timeout`, `denied`, `ended`.
@@ -329,6 +347,7 @@ pub struct Left {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub struct QualityRow {
     pub pid: Pid,
     pub s: StatsSample,
@@ -340,13 +359,42 @@ pub struct QualityRow {
 
 /// Every client message type, for the protocol document check.
 pub const CLIENT_TYPES: &[&str] = &[
-    "hello", "knock", "admit", "deny", "offer", "candidate", "media", "layout", "present", "stats", "sync",
-    "leave", "end", "ping", "name",
+    "hello",
+    "knock",
+    "admit",
+    "deny",
+    "offer",
+    "candidate",
+    "media",
+    "layout",
+    "present",
+    "stats",
+    "sync",
+    "leave",
+    "end",
+    "ping",
+    "name",
 ];
 /// Every server message type, for the protocol document check.
 pub const SERVER_TYPES: &[&str] = &[
-    "welcome", "waiting", "knock", "knock_gone", "denied", "joined", "roster", "slots", "answer", "presentation",
-    "speakers", "publish", "conn", "error", "going_away", "ended", "pong", "quality",
+    "welcome",
+    "waiting",
+    "knock",
+    "knock_gone",
+    "denied",
+    "joined",
+    "roster",
+    "slots",
+    "answer",
+    "presentation",
+    "speakers",
+    "publish",
+    "conn",
+    "error",
+    "going_away",
+    "ended",
+    "pong",
+    "quality",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -393,11 +441,9 @@ fn validate(m: &ClientMsg) -> Result<(), ParseError> {
         ClientMsg::Leave { reason } => reason.len() <= 64,
         ClientMsg::Ping { ts } => ts.is_finite(),
         ClientMsg::Name { name } => name.len() <= 400,
-        ClientMsg::Stats { s } => {
-            [&s.cand, &s.relay, &s.qlr, &s.grade_up, &s.grade_down, &s.browser]
-                .iter()
-                .all(|f| f.as_ref().is_none_or(|v| v.len() <= 16))
-        }
+        ClientMsg::Stats { s } => [&s.cand, &s.relay, &s.qlr, &s.grade_up, &s.grade_down, &s.browser]
+            .iter()
+            .all(|f| f.as_ref().is_none_or(|v| v.len() <= 16)),
         _ => true,
     };
     if ok { Ok(()) } else { Err(ParseError::Invalid) }

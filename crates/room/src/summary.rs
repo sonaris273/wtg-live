@@ -52,7 +52,13 @@ impl Acc {
         self.last = last;
     }
 
-    pub(crate) fn summary(&self, pid: &Pid, role: Role, in_call_ms: Option<u64>, reconnects: u32) -> ParticipantSummary {
+    pub(crate) fn summary(
+        &self,
+        pid: &Pid,
+        role: Role,
+        in_call_ms: Option<u64>,
+        reconnects: u32,
+    ) -> ParticipantSummary {
         let n = f64::from(self.n.max(1));
         let rtt_avg = (self.rtt_sum / n) as f32;
         let loss_avg = (self.loss_sum / n) as f32;
@@ -68,12 +74,16 @@ impl Acc {
             samples: self.n,
             rtt_avg_ms: rtt_avg,
             rtt_max_ms: self.rtt_max,
-            loss_avg: loss_avg,
+            loss_avg,
             loss_max: self.loss_max,
             kbps_up_avg: (self.kbps_up_sum / n) as f32,
             kbps_down_avg: (self.kbps_down_sum / n) as f32,
             freezes: self.freezes,
-            concealment: if self.concealed_n > 0 { (self.concealed_sum / f64::from(self.concealed_n)) as f32 } else { 0.0 },
+            concealment: if self.concealed_n > 0 {
+                (self.concealed_sum / f64::from(self.concealed_n)) as f32
+            } else {
+                0.0
+            },
             reconnects,
             mos: if self.n > 0 { mos(rtt_avg, jitter, loss_avg) } else { 0.0 },
         }

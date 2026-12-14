@@ -52,7 +52,11 @@ pub async fn security_headers(req: Request<Body>, next: Next) -> Response<Body> 
         h.insert(HeaderName::from_static(k), HeaderValue::from_static(v));
     };
     set(h, "content-security-policy", CSP);
-    set(h, "permissions-policy", "camera=(self), microphone=(self), fullscreen=(self), screen-wake-lock=(self), autoplay=(self), speaker-selection=(self), geolocation=(), payment=(), usb=()");
+    set(
+        h,
+        "permissions-policy",
+        "camera=(self), microphone=(self), fullscreen=(self), screen-wake-lock=(self), autoplay=(self), speaker-selection=(self), geolocation=(), payment=(), usb=()",
+    );
     set(h, "x-robots-tag", "noindex, nofollow");
     set(h, "x-content-type-options", "nosniff");
     set(h, "referrer-policy", "no-referrer");

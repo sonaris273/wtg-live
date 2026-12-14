@@ -9,7 +9,7 @@ pub mod ids;
 pub mod msg;
 pub mod token;
 
-pub use ids::{CallId, Pid, RoomId, ALPHABET};
+pub use ids::{ALPHABET, CallId, Pid, RoomId};
 pub use msg::*;
 pub use token::{Keys, TokenError, TokenKind, TokenPayload};
 
@@ -30,6 +30,7 @@ pub const MAX_SLOTS: u32 = 7;
 /// Error codes of spec 12.4. Every code maps to one German message and one engine transition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
 pub enum ErrorCode {
     RoomNotFound,
     RoomFull,

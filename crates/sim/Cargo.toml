@@ -7,6 +7,13 @@ publish.workspace = true
 
 [dependencies]
 wtg-proto.workspace = true
+wtg-core.workspace = true
+wtg-room.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "wtg-sim"
+path = "src/main.rs"
 
 [lints]
 workspace = true

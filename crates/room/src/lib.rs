@@ -5,7 +5,7 @@
 //! binary (`wtg-server`) and the simulation tests (`wtg-sim`) drive it.
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use wtg_proto::token::{HOST_TOKEN_SECS, SESSION_TOKEN_SECS};
 use wtg_proto::*;
 
@@ -51,6 +51,8 @@ pub struct Config {
     pub idle_room_ms: u64,
     /// Whether a media plane is attached (announced in `welcome.limits.media`).
     pub media: bool,
+    /// Identifies this server process (sent in `welcome`); random per start.
+    pub epoch: String,
 }
 
 impl Default for Config {
@@ -66,8 +68,9 @@ impl Default for Config {
             host_absent_ms: 10 * 60_000,
             unload_grace_ms: 4_000,
             empty_room_ms: 10 * 60_000,
-            idle_room_ms: 12 * 3600_000,
+            idle_room_ms: 12 * 3_600_000,
             media: true,
+            epoch: String::new(),
         }
     }
 }
@@ -75,45 +78,98 @@ impl Default for Config {
 /// Events from the media plane (SFU) that the control plane relays to clients.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MediaEvent {
-    Answer { pid: Pid, sdp: String, r#gen: u32 },
-    Slots { pid: Pid, map: Vec<SlotBinding> },
-    Speakers { room: RoomId, list: Vec<Speaker> },
-    Publish { pid: Pid, layers: Vec<LayerCtl> },
+    Answer {
+        pid: Pid,
+        sdp: String,
+        r#gen: u32,
+    },
+    Slots {
+        pid: Pid,
+        map: Vec<SlotBinding>,
+    },
+    Speakers {
+        room: RoomId,
+        list: Vec<Speaker>,
+    },
+    Publish {
+        pid: Pid,
+        layers: Vec<LayerCtl>,
+    },
     /// Downlink health of a participant as judged by the SFU (`ok` or `weak`).
-    Health { pid: Pid, state: ConnState },
+    Health {
+        pid: Pid,
+        state: ConnState,
+    },
     /// Server-side numbers for the presenter overlay: which layer of `pid` each receiver gets.
-    Quality { pid: Pid, layer_to: Vec<(Pid, String)>, est_kbps: Option<u32> },
+    Quality {
+        pid: Pid,
+        layer_to: Vec<(Pid, String)>,
+        est_kbps: Option<u32>,
+    },
 }
 
 /// Commands to the media plane.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MediaCmd {
-    Offer { room: RoomId, pid: Pid, sdp: String, r#gen: u32, ice_restart: bool },
+    Offer {
+        room: RoomId,
+        pid: Pid,
+        sdp: String,
+        r#gen: u32,
+        ice_restart: bool,
+    },
     /// Participant is admitted to the call: forward media to and from them.
-    Join { room: RoomId, pid: Pid },
+    Join {
+        room: RoomId,
+        pid: Pid,
+    },
     /// Participant is no longer in the call (left, removed, call ended): stop forwarding.
-    Leave { pid: Pid },
+    Leave {
+        pid: Pid,
+    },
     /// The session is over: close the transport.
-    Drop { pid: Pid },
-    Layout { pid: Pid, tiles: Vec<Tile> },
+    Drop {
+        pid: Pid,
+    },
+    Layout {
+        pid: Pid,
+        tiles: Vec<Tile>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Input {
-    Open { conn: ConnId },
-    Msg { conn: ConnId, msg: ClientMsg },
-    Bad { conn: ConnId, err: ParseError },
-    Closed { conn: ConnId },
+    Open {
+        conn: ConnId,
+    },
+    Msg {
+        conn: ConnId,
+        msg: ClientMsg,
+    },
+    Bad {
+        conn: ConnId,
+        err: ParseError,
+    },
+    Closed {
+        conn: ConnId,
+    },
     Tick,
     Media(MediaEvent),
     /// Server shutdown: tell everyone to come back after `retry_ms`.
-    Shutdown { retry_ms: u32 },
+    Shutdown {
+        retry_ms: u32,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Output {
-    Send { conn: ConnId, msg: ServerMsg },
-    Close { conn: ConnId },
+    Send {
+        conn: ConnId,
+        msg: ServerMsg,
+    },
+    Close {
+        conn: ConnId,
+    },
     Media(MediaCmd),
     /// One summary per ended call (spec 15).
     Summary(CallSummary),
@@ -187,14 +243,14 @@ struct Conn {
 pub struct Server {
     cfg: Config,
     keys: Keys,
-    rooms: HashMap<RoomId, Room>,
-    conns: HashMap<ConnId, Conn>,
+    rooms: BTreeMap<RoomId, Room>,
+    conns: BTreeMap<ConnId, Conn>,
     out: Vec<Output>,
 }
 
 impl Server {
     pub fn new(cfg: Config, keys: Keys) -> Self {
-        Self { cfg, keys, rooms: HashMap::new(), conns: HashMap::new(), out: Vec::new() }
+        Self { cfg, keys, rooms: BTreeMap::new(), conns: BTreeMap::new(), out: Vec::new() }
     }
 
     pub fn keys(&self) -> &Keys {
@@ -432,7 +488,16 @@ impl Server {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn on_hello(&mut self, now: Now, rng: &mut dyn Rng, conn: ConnId, proto: u32, room: &str, name: &str, token: Option<&str>) {
+    fn on_hello(
+        &mut self,
+        now: Now,
+        rng: &mut dyn Rng,
+        conn: ConnId,
+        proto: u32,
+        room: &str,
+        name: &str,
+        token: Option<&str>,
+    ) {
         if self.conns.get(&conn).is_some_and(|c| c.hello.is_some()) {
             return self.nonfatal(conn, ErrorCode::BadMessage, None);
         }
@@ -457,7 +522,8 @@ impl Server {
                 None => return self.fatal(conn, ErrorCode::Unauthorized),
             },
         };
-        let name = clean_name(name).unwrap_or_else(|| if role == Role::Host { "Work and Travel Guide".into() } else { "Gast".into() });
+        let name = clean_name(name)
+            .unwrap_or_else(|| if role == Role::Host { "Work and Travel Guide".into() } else { "Gast".into() });
 
         if !self.rooms.contains_key(&room_id) {
             if self.rooms.len() as u32 >= self.cfg.max_rooms {
@@ -503,8 +569,13 @@ impl Server {
             }
         }
 
-        let others_admitted = room.members.values().filter(|p| p.status == Status::Admitted && p.pid != pid).count() as u32;
-        let others_waiting = room.members.values().filter(|p| p.status != Status::Admitted && p.role == Role::Guest && p.pid != pid).count() as u32;
+        let others_admitted =
+            room.members.values().filter(|p| p.status == Status::Admitted && p.pid != pid).count() as u32;
+        let others_waiting = room
+            .members
+            .values()
+            .filter(|p| p.status != Status::Admitted && p.role == Role::Guest && p.pid != pid)
+            .count() as u32;
         if resume && others_admitted >= max_participants {
             return self.fatal(conn, ErrorCode::RoomFull);
         }
@@ -576,10 +647,14 @@ impl Server {
                 server_time: now.wall_ms,
                 limits: Limits { max_participants, media: self.cfg.media },
                 room: room_id.clone(),
+                epoch: self.cfg.epoch.clone(),
             },
         );
         if was_present {
-            self.out.push(Output::Count("resumes", if resume || status == Status::Admitted { "admitted" } else { "waiting" }));
+            self.out.push(Output::Count(
+                "resumes",
+                if resume || status == Status::Admitted { "admitted" } else { "waiting" },
+            ));
         }
 
         if status == Status::Admitted {
@@ -614,7 +689,8 @@ impl Server {
             .filter(|p| p.role == Role::Guest && p.status != Status::Admitted)
             .filter_map(|p| p.conn)
             .collect();
-        let knocks: Vec<Pid> = room.members.values().filter(|p| p.status == Status::Knocking).map(|p| p.pid.clone()).collect();
+        let knocks: Vec<Pid> =
+            room.members.values().filter(|p| p.status == Status::Knocking).map(|p| p.pid.clone()).collect();
         for c in waiting {
             self.send(c, ServerMsg::Waiting { host_online: true });
         }
@@ -624,7 +700,9 @@ impl Server {
     }
 
     fn notify_hosts_knock(&mut self, room_id: &RoomId, pid: &Pid) {
-        let Some(name) = self.rooms.get(room_id).and_then(|r| r.members.get(pid)).map(|p| p.name.clone()) else { return };
+        let Some(name) = self.rooms.get(room_id).and_then(|r| r.members.get(pid)).map(|p| p.name.clone()) else {
+            return;
+        };
         for h in self.hosts(room_id) {
             self.send(h, ServerMsg::Knock { pid: pid.clone(), name: name.clone() });
         }
@@ -656,13 +734,19 @@ impl Server {
             return;
         }
         if role == Role::Host {
-            if room.call.is_none() {
+            let new_call = room.call.is_none();
+            if new_call {
                 room.call = Some(CallId::from_random(&Self::new_id(rng)));
                 room.call_started = now.mono_ms;
                 room.presentation.at = now.wall_ms;
                 self.out.push(Output::Count("calls_started", "host"));
             }
             self.admit_member(now, room_id, pid);
+            if new_call {
+                // Knocks that arrived while no call was running (or that the host tried to
+                // admit just as the previous call ended) are shown again.
+                self.host_came(room_id);
+            }
             return;
         }
         let admitted = room.members.values().filter(|p| p.status == Status::Admitted).count() as u32;
@@ -742,9 +826,17 @@ impl Server {
         let Some(room) = self.rooms.get(room_id) else { return };
         let Some(p) = room.members.get(pid) else { return };
         let (Some(conn), Some(call)) = (p.conn, room.call.clone()) else { return };
-        let roster: Vec<Member> = room.members.values().filter(|m| m.status == Status::Admitted).map(|m| m.member()).collect();
+        let roster: Vec<Member> =
+            room.members.values().filter(|m| m.status == Status::Admitted).map(|m| m.member()).collect();
         let session = self.session_token(now, room_id, p, Some(&call));
-        let msg = ServerMsg::Joined { rev: room.rev, call, roster, presentation: room.presentation, slots: p.slots.clone(), session };
+        let msg = ServerMsg::Joined {
+            rev: room.rev,
+            call,
+            roster,
+            presentation: room.presentation,
+            slots: p.slots.clone(),
+            session,
+        };
         self.send(conn, msg);
     }
 
@@ -758,7 +850,8 @@ impl Server {
     /// Sends to every admitted participant with a socket.
     fn broadcast(&mut self, room_id: &RoomId, msg: ServerMsg) {
         let Some(room) = self.rooms.get(room_id) else { return };
-        let conns: Vec<ConnId> = room.members.values().filter(|p| p.status == Status::Admitted).filter_map(|p| p.conn).collect();
+        let conns: Vec<ConnId> =
+            room.members.values().filter(|p| p.status == Status::Admitted).filter_map(|p| p.conn).collect();
         for c in conns {
             self.send(c, msg.clone());
         }
@@ -907,7 +1000,10 @@ impl Server {
                     remove.push(p.pid.clone());
                 }
             }
-            if room.call.is_some() && room.hosts_away_since.is_none() && !room.members.values().any(|p| p.role == Role::Host && p.conn.is_some()) {
+            if room.call.is_some()
+                && room.hosts_away_since.is_none()
+                && !room.members.values().any(|p| p.role == Role::Host && p.conn.is_some())
+            {
                 // A re-formed call that no host has joined yet also counts as host-absent.
                 room.hosts_away_since = Some(now.mono_ms);
             }
@@ -929,7 +1025,8 @@ impl Server {
                 self.end_call(now, &room_id, None);
             }
             let drop_room = self.rooms.get(&room_id).is_some_and(|r| {
-                (r.members.is_empty() && r.empty_since.is_some_and(|t| now.mono_ms.saturating_sub(t) >= self.cfg.empty_room_ms))
+                (r.members.is_empty()
+                    && r.empty_since.is_some_and(|t| now.mono_ms.saturating_sub(t) >= self.cfg.empty_room_ms))
                     || now.mono_ms.saturating_sub(r.last_activity) >= self.cfg.idle_room_ms
             });
             if drop_room {
@@ -992,7 +1089,11 @@ impl Server {
                     .collect();
                 let last = p.stats.last.clone();
                 for (hpid, hc) in hosts {
-                    let layer = layer_to.iter().find(|(to, _)| *to == hpid).map(|(_, l)| l.clone()).unwrap_or_else(|| "-".into());
+                    let layer = layer_to
+                        .iter()
+                        .find(|(to, _)| *to == hpid)
+                        .map(|(_, l)| l.clone())
+                        .unwrap_or_else(|| "-".into());
                     let row = QualityRow { pid: pid.clone(), s: last.clone(), layer, est: est_kbps };
                     self.send(hc, ServerMsg::Quality { list: vec![row] });
                 }
