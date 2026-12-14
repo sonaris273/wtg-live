@@ -1,0 +1,95 @@
+# WTG Live control protocol (v1)
+
+Normative reference for the WebSocket protocol at `/ws`. The Rust types in `crates/proto/src/msg.rs`
+are the source of truth; a unit test (`protocol_doc_lists_every_message`) fails if a message type or
+error code is missing here.
+
+- JSON text frames, one message per frame, at most 64 KiB. Every message has a `t` field (type).
+- Field names are camelCase. Unknown fields are ignored. Unknown types and invalid messages are
+  answered with a non-fatal `error{code:"bad_message"}`; repeated abuse closes the socket.
+- The first client message must be `hello`. Application-level `ping`/`pong` every 5 s; either side
+  closes after 15 s of silence.
+- Every state-changing server message carries `rev`, a per-room counter. A client that sees a gap
+  sends `sync` and receives a fresh `joined` snapshot. Snapshots are idempotent.
+
+## Identifiers and tokens
+
+- Room id: 12 characters from `abcdefghjkmnpqrstuvwxyz23456789`, shown as `xxxx-xxxx-xxxx`. The first 8
+  are random, the last 4 are check characters derived from the server key, so a server can recognise
+  its own room ids after a restart without a database.
+- `pid`: 12 characters, server-assigned, stable for one session across reconnects.
+- Tokens: `base64url(json) "." base64url(HMAC-SHA256)`. Payload `{kind, room, pid?, role, call?, admitted, iat, exp}`.
+  `host` tokens (90 days) come from `POST /api/rooms`; `session` tokens (12 h) come in `welcome` and
+  `joined`. A session token with `admitted: true` for the current call lets a client skip the knock.
+
+## Client → server
+
+| `t` | Fields | Notes |
+|-----|--------|-------|
+| `hello` | `proto`, `room`, `name`, `token?`, `build`, `caps{media, red, simulcast}` | `token` is a session token if the client has one for this room, else the host token |
+| `knock` | — | guest: ask to be admitted; host: start or rejoin the call |
+| `admit` | `pid` | host only |
+| `deny` | `pid` | host only |
+| `offer` | `sdp`, `gen`, `iceRestart` | `gen` increases per offer; answers for older `gen` are dropped by the client |
+| `candidate` | `candidate`, `gen` | trickle ICE (the server is ICE-lite and ignores client candidates it does not need) |
+| `media` | `mic`, `cam` | device state for tile badges |
+| `layout` | `tiles: [{pid, w, h}]` | rendered tile size in device pixels; drives layer selection |
+| `present` | `slide`, `mode` (`deck`/`f2f`), `how` (`step`/`jump`) | host only |
+| `stats` | `s: {rtt, lossUp, lossDown, jitter, kbpsUp, kbpsDown, availOut, fpsDown, freezes, concealed, cand, relay, qlr, jbAudio, gradeUp, gradeDown, browser}` | every 5 s, all fields optional |
+| `sync` | `rev` | request a fresh snapshot after a gap |
+| `leave` | `reason` | deliberate hang-up |
+| `end` | — | host ends the call for everyone |
+| `ping` | `ts` | client clock in ms |
+| `name` | `name` | display name change |
+
+## Server → client
+
+| `t` | Fields | Notes |
+|-----|--------|-------|
+| `welcome` | `pid`, `session`, `role`, `iceServers`, `serverTime`, `limits{maxParticipants, media}`, `room` | first answer to `hello` |
+| `waiting` | `hostOnline` | the guest is in the green room or has knocked |
+| `knock` | `pid`, `name` | to the host: someone wants in |
+| `knock_gone` | `pid` | to the host: the knock card can go |
+| `denied` | — | to the guest; the socket stays open so the guest can knock again |
+| `joined` | `rev`, `call`, `roster[]`, `presentation`, `slots[]`, `session` | full snapshot; also on resume and after `sync` |
+| `roster` | `rev`, `joined[]`, `left[{pid, reason}]`, `updated[]` | delta; members are `{pid, name, role, mic, cam, conn}` |
+| `slots` | `rev`, `map: [{slot, pid}]` | per receiver: which participant is on which receive slot; full map, not a delta |
+| `answer` | `sdp`, `gen` | SDP answer from the SFU |
+| `presentation` | `rev`, `slide`, `mode`, `how`, `at` | `at` = server time in ms |
+| `speakers` | `list: [{pid, level}]` | at most 5 Hz, only on change |
+| `publish` | `layers: [{rid, active, maxBitrate}]` | which simulcast layers this client should send |
+| `conn` | `pid`, `state` (`ok`, `weak`, `reconnecting`) | tile badges |
+| `error` | `code`, `fatal`, `retryMs?` | codes below |
+| `going_away` | `retryMs` | server restarts; reconnect after `retryMs` |
+| `ended` | `by` | the call is over |
+| `pong` | `ts`, `serverTime` | echo of `ping.ts`; used for the clock offset |
+| `quality` | `list: [{pid, s, layer, est}]` | host only, every 5 s, for the presenter overlay (Shift+D) |
+
+## Error codes
+
+| Code | Fatal | Meaning |
+|------|-------|---------|
+| `room_not_found` | yes | malformed room id or one this server never issued |
+| `room_full` | yes | the call already has the maximum number of participants |
+| `lobby_full` | yes | too many guests are waiting |
+| `denied` | yes | admission refused (the `denied` message is the normal path) |
+| `unauthorized` | yes | host action without host rights, or an invalid host token |
+| `proto_version` | yes | client protocol version unsupported: reload |
+| `rate_limited` | no | too many knocks or connections; `retryMs` says when to retry |
+| `duplicate_session` | yes | the same session connected again elsewhere; the older one is closed |
+| `bad_message` | no | malformed or unknown message |
+| `call_ended` | yes | the session token belongs to a call that has ended |
+| `server_busy` | yes | room or connection limit reached |
+| `internal` | yes | unexpected server failure |
+
+## Sequences
+
+Guest join: `hello` → `welcome` → (`offer` → `answer`, transport pre-warms) → `knock` → `waiting` →
+host gets `knock` → host `admit` → guest `joined` (+ `slots`), everyone else `roster`.
+
+Resume: `hello{token: admitted session}` → `welcome` → `joined`. No knock. After a server restart the
+room is re-created from the first valid token presented for it.
+
+Host start: `hello{token: host token}` → `welcome{role: host}` → `knock` → `joined`. The host sends
+`present` with its current slide after every `joined`, so the room's presentation state is restored
+after a server restart.

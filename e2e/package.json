@@ -1,0 +1,8 @@
+{
+  "name": "wtg-live-e2e",
+  "private": true,
+  "description": "Browser end-to-end tests. Uses the preinstalled Playwright library (require('playwright')) and node:test.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-reporter=spec *.test.cjs"
+  }
+}

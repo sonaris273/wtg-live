@@ -1,0 +1,508 @@
+//! Control messages (spec 8.4). JSON text frames, one message per frame, tagged by `t`.
+//!
+//! Field names on the wire are camelCase. Deviation from the spec table: `ping`/`pong` carry
+//! their timestamp in `ts` because `t` is the message tag (recorded in SPEC.md, Deviations).
+
+use crate::ids::{CallId, Pid, RoomId};
+use crate::{ErrorCode, MAX_FRAME_BYTES, MAX_SDP_BYTES};
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    Host,
+    Guest,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Mode {
+    #[default]
+    Deck,
+    F2f,
+}
+
+/// How a slide change is animated: the normal wipe or a cross-fade jump.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum How {
+    #[default]
+    #[serde(alias = "")]
+    Step,
+    Jump,
+}
+
+/// Per-participant connection state shown as a tile badge.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ConnState {
+    #[default]
+    Ok,
+    Weak,
+    Reconnecting,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Caps {
+    /// Client can send and receive media (false for stubbed tests).
+    #[serde(default)]
+    pub media: bool,
+    /// Client offers RED for audio.
+    #[serde(default)]
+    pub red: bool,
+    /// Client sends simulcast.
+    #[serde(default)]
+    pub simulcast: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tile {
+    pub pid: Pid,
+    pub w: u32,
+    pub h: u32,
+}
+
+/// One quality sample, sent every 5 s (spec 11.4). All fields optional.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct StatsSample {
+    /// Round trip to the server, ms.
+    pub rtt: Option<f32>,
+    /// Fraction of packets lost, uplink (as reported by the server via RTCP).
+    pub loss_up: Option<f32>,
+    /// Fraction of packets lost, downlink.
+    pub loss_down: Option<f32>,
+    /// Audio jitter, ms.
+    pub jitter: Option<f32>,
+    /// Sending bitrate, kbit/s.
+    pub kbps_up: Option<f32>,
+    /// Receiving bitrate, kbit/s.
+    pub kbps_down: Option<f32>,
+    /// Available outgoing bitrate estimated by the browser, kbit/s.
+    pub avail_out: Option<f32>,
+    /// Frames decoded per second over all remote video.
+    pub fps_down: Option<f32>,
+    /// Freezes in the last interval.
+    pub freezes: Option<u32>,
+    /// Concealed audio samples / total samples in the interval.
+    pub concealed: Option<f32>,
+    /// Selected candidate type: host, srflx, prflx, relay.
+    pub cand: Option<String>,
+    /// Relay protocol if relayed: udp, tcp, tls.
+    pub relay: Option<String>,
+    /// qualityLimitationReason of the camera sender.
+    pub qlr: Option<String>,
+    /// Audio jitter buffer delay, ms.
+    pub jb_audio: Option<f32>,
+    /// Engine grade for up- and downlink.
+    pub grade_up: Option<String>,
+    pub grade_down: Option<String>,
+    /// Browser family, e.g. "chrome".
+    pub browser: Option<String>,
+    /// Time from "Jetzt beitreten" to the first remote audio, ms (reported once).
+    pub join_ms: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum ClientMsg {
+    Hello {
+        proto: u32,
+        room: String,
+        #[serde(default)]
+        name: String,
+        #[serde(default)]
+        token: Option<String>,
+        #[serde(default)]
+        build: String,
+        #[serde(default)]
+        caps: Caps,
+    },
+    /// Guest: ask to be admitted. Host: start (or rejoin) the call.
+    Knock,
+    Admit {
+        pid: Pid,
+    },
+    Deny {
+        pid: Pid,
+    },
+    Offer {
+        sdp: String,
+        r#gen: u32,
+        #[serde(default)]
+        ice_restart: bool,
+    },
+    Candidate {
+        candidate: String,
+        r#gen: u32,
+    },
+    Media {
+        mic: bool,
+        cam: bool,
+    },
+    Layout {
+        tiles: Vec<Tile>,
+    },
+    Present {
+        slide: u32,
+        mode: Mode,
+        #[serde(default)]
+        how: How,
+    },
+    Stats {
+        #[serde(default)]
+        s: StatsSample,
+    },
+    Sync {
+        rev: u64,
+    },
+    Leave {
+        #[serde(default)]
+        reason: String,
+    },
+    End,
+    Ping {
+        ts: f64,
+    },
+    /// Display name change in the green room or the call.
+    Name {
+        name: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IceServer {
+    pub urls: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credential: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Limits {
+    pub max_participants: u32,
+    /// Whether the server runs a media plane (false only in control-plane-only test builds).
+    pub media: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Member {
+    pub pid: Pid,
+    pub name: String,
+    pub role: Role,
+    pub mic: bool,
+    pub cam: bool,
+    #[serde(default)]
+    pub conn: ConnState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Presentation {
+    pub slide: u32,
+    pub mode: Mode,
+    pub how: How,
+    /// Server time in ms when the state was set.
+    pub at: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlotBinding {
+    pub slot: u32,
+    pub pid: Pid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Speaker {
+    pub pid: Pid,
+    /// 0..=100
+    pub level: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LayerCtl {
+    pub rid: String,
+    pub active: bool,
+    pub max_bitrate: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case", rename_all_fields = "camelCase")]
+pub enum ServerMsg {
+    Welcome {
+        pid: Pid,
+        session: String,
+        role: Role,
+        ice_servers: Vec<IceServer>,
+        server_time: u64,
+        limits: Limits,
+        room: RoomId,
+    },
+    Waiting {
+        host_online: bool,
+    },
+    Knock {
+        pid: Pid,
+        name: String,
+    },
+    KnockGone {
+        pid: Pid,
+    },
+    Denied,
+    Joined {
+        rev: u64,
+        call: CallId,
+        roster: Vec<Member>,
+        presentation: Presentation,
+        slots: Vec<SlotBinding>,
+        session: String,
+    },
+    Roster {
+        rev: u64,
+        joined: Vec<Member>,
+        left: Vec<Left>,
+        updated: Vec<Member>,
+    },
+    Slots {
+        rev: u64,
+        map: Vec<SlotBinding>,
+    },
+    Answer {
+        sdp: String,
+        r#gen: u32,
+    },
+    Presentation {
+        rev: u64,
+        slide: u32,
+        mode: Mode,
+        how: How,
+        at: u64,
+    },
+    Speakers {
+        list: Vec<Speaker>,
+    },
+    Publish {
+        layers: Vec<LayerCtl>,
+    },
+    Conn {
+        pid: Pid,
+        state: ConnState,
+    },
+    Error {
+        code: ErrorCode,
+        fatal: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        retry_ms: Option<u32>,
+    },
+    GoingAway {
+        retry_ms: u32,
+    },
+    Ended {
+        by: Option<Pid>,
+    },
+    Pong {
+        ts: f64,
+        server_time: u64,
+    },
+    /// Per-participant quality summary for the presenter overlay (host only, every 5 s).
+    Quality {
+        list: Vec<QualityRow>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Left {
+    pub pid: Pid,
+    /// `leave` (hung up), `timeout`, `denied`, `ended`.
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QualityRow {
+    pub pid: Pid,
+    pub s: StatsSample,
+    /// Video layer the server currently sends of this participant to the host ("q","h","f","-").
+    pub layer: String,
+    /// Server-side downlink estimate for this participant, kbit/s.
+    pub est: Option<u32>,
+}
+
+/// Every client message type, for the protocol document check.
+pub const CLIENT_TYPES: &[&str] = &[
+    "hello", "knock", "admit", "deny", "offer", "candidate", "media", "layout", "present", "stats", "sync",
+    "leave", "end", "ping", "name",
+];
+/// Every server message type, for the protocol document check.
+pub const SERVER_TYPES: &[&str] = &[
+    "welcome", "waiting", "knock", "knock_gone", "denied", "joined", "roster", "slots", "answer", "presentation",
+    "speakers", "publish", "conn", "error", "going_away", "ended", "pong", "quality",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseError {
+    TooLarge,
+    NotJson,
+    UnknownType,
+    Invalid,
+}
+
+impl ParseError {
+    pub fn code(self) -> ErrorCode {
+        ErrorCode::BadMessage
+    }
+}
+
+/// Parses and validates one client frame.
+pub fn parse_client(text: &str) -> Result<ClientMsg, ParseError> {
+    if text.len() > MAX_FRAME_BYTES {
+        return Err(ParseError::TooLarge);
+    }
+    let v: serde_json::Value = serde_json::from_str(text).map_err(|_| ParseError::NotJson)?;
+    let t = v.get("t").and_then(|t| t.as_str()).ok_or(ParseError::Invalid)?;
+    if !CLIENT_TYPES.contains(&t) {
+        return Err(ParseError::UnknownType);
+    }
+    let m: ClientMsg = serde_json::from_value(v).map_err(|_| ParseError::Invalid)?;
+    validate(&m)?;
+    Ok(m)
+}
+
+fn validate(m: &ClientMsg) -> Result<(), ParseError> {
+    let ok = match m {
+        ClientMsg::Hello { room, name, token, build, .. } => {
+            room.len() <= 32
+                && name.len() <= 400
+                && build.len() <= 64
+                && token.as_ref().is_none_or(|t| t.len() <= crate::token::MAX_TOKEN_BYTES)
+        }
+        ClientMsg::Offer { sdp, .. } => sdp.len() <= MAX_SDP_BYTES,
+        ClientMsg::Candidate { candidate, .. } => candidate.len() <= 1024,
+        ClientMsg::Layout { tiles } => tiles.len() <= 16 && tiles.iter().all(|t| t.w <= 16384 && t.h <= 16384),
+        ClientMsg::Present { slide, .. } => *slide < 1000,
+        ClientMsg::Leave { reason } => reason.len() <= 64,
+        ClientMsg::Ping { ts } => ts.is_finite(),
+        ClientMsg::Name { name } => name.len() <= 400,
+        ClientMsg::Stats { s } => {
+            [&s.cand, &s.relay, &s.qlr, &s.grade_up, &s.grade_down, &s.browser]
+                .iter()
+                .all(|f| f.as_ref().is_none_or(|v| v.len() <= 16))
+        }
+        _ => true,
+    };
+    if ok { Ok(()) } else { Err(ParseError::Invalid) }
+}
+
+/// Room id as given by a client; parsed separately so a malformed id yields `room_not_found`.
+pub fn parse_room(s: &str) -> Option<RoomId> {
+    RoomId::parse(s)
+}
+
+impl ServerMsg {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_else(|_| "{\"t\":\"error\",\"code\":\"internal\",\"fatal\":false}".into())
+    }
+
+    pub fn error(code: ErrorCode) -> Self {
+        ServerMsg::Error { code, fatal: code.fatal(), retry_ms: None }
+    }
+
+    /// The room revision this message carries, if it is state-changing.
+    pub fn rev(&self) -> Option<u64> {
+        match self {
+            ServerMsg::Joined { rev, .. } | ServerMsg::Roster { rev, .. } | ServerMsg::Presentation { rev, .. } => {
+                Some(*rev)
+            }
+            _ => None,
+        }
+    }
+}
+
+impl ClientMsg {
+    pub fn to_json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+}
+
+/// Helper for clients: the call id inside a `joined` message.
+pub fn joined_call(m: &ServerMsg) -> Option<&CallId> {
+    if let ServerMsg::Joined { call, .. } = m { Some(call) } else { None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hello_round_trip_with_camel_case() {
+        let m = ClientMsg::Offer { sdp: "v=0".into(), r#gen: 3, ice_restart: true };
+        let j = m.to_json();
+        assert!(j.contains("\"iceRestart\":true"), "{j}");
+        assert!(j.contains("\"t\":\"offer\""));
+        assert_eq!(parse_client(&j).unwrap(), m);
+    }
+
+    #[test]
+    fn unknown_fields_are_ignored_unknown_types_rejected() {
+        let m = parse_client(r#"{"t":"knock","extra":1}"#).unwrap();
+        assert_eq!(m, ClientMsg::Knock);
+        assert_eq!(parse_client(r#"{"t":"fly"}"#), Err(ParseError::UnknownType));
+        assert_eq!(parse_client(r#"{"x":1}"#), Err(ParseError::Invalid));
+        assert_eq!(parse_client("nope"), Err(ParseError::NotJson));
+        assert_eq!(parse_client(r#"{"t":"admit","pid":"<b>"}"#), Err(ParseError::Invalid));
+    }
+
+    #[test]
+    fn limits_are_enforced() {
+        let big = format!(r#"{{"t":"offer","sdp":"{}","gen":1}}"#, "a".repeat(MAX_SDP_BYTES + 1));
+        assert_eq!(parse_client(&big), Err(ParseError::Invalid));
+        let huge = "x".repeat(MAX_FRAME_BYTES + 1);
+        assert_eq!(parse_client(&huge), Err(ParseError::TooLarge));
+        assert_eq!(parse_client(r#"{"t":"present","slide":5000,"mode":"deck"}"#), Err(ParseError::Invalid));
+    }
+
+    #[test]
+    fn how_accepts_empty_string_from_prototype() {
+        let m = parse_client(r#"{"t":"present","slide":2,"mode":"deck","how":""}"#).unwrap();
+        assert_eq!(m, ClientMsg::Present { slide: 2, mode: Mode::Deck, how: How::Step });
+    }
+
+    #[test]
+    fn server_messages_serialize() {
+        let m = ServerMsg::Error { code: ErrorCode::RoomFull, fatal: true, retry_ms: None };
+        assert_eq!(m.to_json(), r#"{"t":"error","code":"room_full","fatal":true}"#);
+        let g = ServerMsg::GoingAway { retry_ms: 500 };
+        assert_eq!(g.to_json(), r#"{"t":"going_away","retryMs":500}"#);
+        let back: ServerMsg = serde_json::from_str(&g.to_json()).unwrap();
+        assert_eq!(back, g);
+    }
+
+    #[test]
+    fn type_lists_match_enums() {
+        for t in CLIENT_TYPES {
+            let probe = format!(r#"{{"t":"{t}"}}"#);
+            assert_ne!(parse_client(&probe), Err(ParseError::UnknownType), "{t}");
+        }
+    }
+
+    #[test]
+    fn protocol_doc_lists_every_message() {
+        let doc = include_str!("../../../docs/PROTOCOL.md");
+        for t in CLIENT_TYPES.iter().chain(SERVER_TYPES) {
+            assert!(doc.contains(&format!("`{t}`")), "docs/PROTOCOL.md does not document `{t}`");
+        }
+        for c in ErrorCode::ALL {
+            assert!(doc.contains(&format!("`{}`", c.as_str())), "PROTOCOL.md misses error code {}", c.as_str());
+        }
+    }
+}

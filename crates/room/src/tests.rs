@@ -1,0 +1,405 @@
+use super::*;
+
+pub(crate) struct CountRng(u64);
+impl Rng for CountRng {
+    fn fill(&mut self, buf: &mut [u8]) {
+        for b in buf.iter_mut() {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            *b = (self.0 >> 33) as u8;
+        }
+    }
+}
+
+struct H {
+    s: Server,
+    rng: CountRng,
+    t: u64,
+    log: Vec<Output>,
+}
+
+const WALL0: u64 = 1_800_000_000_000;
+
+impl H {
+    fn new() -> Self {
+        Self::with(Config::default())
+    }
+    fn with(cfg: Config) -> Self {
+        Self { s: Server::new(cfg, Keys::new([3u8; 32])), rng: CountRng(1), t: 0, log: vec![] }
+    }
+    fn now(&self) -> Now {
+        Now { mono_ms: self.t, wall_ms: WALL0 + self.t }
+    }
+    fn go(&mut self, input: Input) -> Vec<Output> {
+        let now = self.now();
+        let out = self.s.handle(now, &mut self.rng, input);
+        self.log.extend(out.clone());
+        out
+    }
+    fn advance(&mut self, ms: u64) -> Vec<Output> {
+        let mut all = vec![];
+        let end = self.t + ms;
+        while self.t < end {
+            self.t = (self.t + 1000).min(end);
+            all.extend(self.go(Input::Tick));
+        }
+        all
+    }
+    fn msg(&mut self, conn: ConnId, msg: ClientMsg) -> Vec<Output> {
+        self.go(Input::Msg { conn, msg })
+    }
+    fn room(&mut self) -> (RoomId, String) {
+        let now = self.now();
+        self.s.create_room(now, &mut self.rng)
+    }
+    fn hello(&mut self, conn: ConnId, room: &RoomId, name: &str, token: Option<String>) -> Vec<Output> {
+        self.go(Input::Open { conn });
+        self.msg(conn, ClientMsg::Hello { proto: PROTO_VERSION, room: room.to_string(), name: name.into(), token, build: "t".into(), caps: Caps::default() })
+    }
+}
+
+fn sent(out: &[Output], conn: ConnId) -> Vec<ServerMsg> {
+    out.iter()
+        .filter_map(|o| match o {
+            Output::Send { conn: c, msg } if *c == conn => Some(msg.clone()),
+            _ => None,
+        })
+        .collect()
+}
+fn welcome(out: &[Output], conn: ConnId) -> (Pid, String) {
+    sent(out, conn)
+        .into_iter()
+        .find_map(|m| match m {
+            ServerMsg::Welcome { pid, session, .. } => Some((pid, session)),
+            _ => None,
+        })
+        .expect("welcome")
+}
+fn joined_session(out: &[Output], conn: ConnId) -> Option<String> {
+    sent(out, conn).into_iter().find_map(|m| match m {
+        ServerMsg::Joined { session, .. } => Some(session),
+        _ => None,
+    })
+}
+fn closed(out: &[Output], conn: ConnId) -> bool {
+    out.iter().any(|o| matches!(o, Output::Close { conn: c } if *c == conn))
+}
+fn error_code(out: &[Output], conn: ConnId) -> Option<ErrorCode> {
+    sent(out, conn).into_iter().find_map(|m| match m {
+        ServerMsg::Error { code, .. } => Some(code),
+        _ => None,
+    })
+}
+
+/// Host starts a call: returns (room, host token, host pid, host session).
+fn host_live(h: &mut H, conn: ConnId) -> (RoomId, String, Pid, String) {
+    let (room, tok) = h.room();
+    let out = h.hello(conn, &room, "Tim", Some(tok.clone()));
+    let (pid, _) = welcome(&out, conn);
+    let out = h.msg(conn, ClientMsg::Knock);
+    let session = joined_session(&out, conn).expect("host joined");
+    (room, tok, pid, session)
+}
+
+/// Guest joins and is admitted; returns (pid, admitted session token).
+fn guest_in(h: &mut H, host: ConnId, conn: ConnId, room: &RoomId, name: &str) -> (Pid, String) {
+    let out = h.hello(conn, room, name, None);
+    let (pid, _) = welcome(&out, conn);
+    let out = h.msg(conn, ClientMsg::Knock);
+    assert!(sent(&out, host).iter().any(|m| matches!(m, ServerMsg::Knock { pid: p, .. } if *p == pid)));
+    let out = h.msg(host, ClientMsg::Admit { pid: pid.clone() });
+    let s = joined_session(&out, conn).expect("guest joined");
+    (pid, s)
+}
+
+#[test]
+fn unknown_and_malformed_rooms_are_rejected() {
+    let mut h = H::new();
+    h.go(Input::Open { conn: 1 });
+    let out = h.msg(1, ClientMsg::Hello { proto: 1, room: "abcd-efgh-jkmn".into(), name: "x".into(), token: None, build: "".into(), caps: Caps::default() });
+    assert_eq!(error_code(&out, 1), Some(ErrorCode::RoomNotFound));
+    assert!(closed(&out, 1));
+}
+
+#[test]
+fn old_client_is_told_to_reload() {
+    let mut h = H::new();
+    let (room, _) = h.room();
+    h.go(Input::Open { conn: 1 });
+    let out = h.msg(1, ClientMsg::Hello { proto: 0, room: room.to_string(), name: "x".into(), token: None, build: "".into(), caps: Caps::default() });
+    assert_eq!(error_code(&out, 1), Some(ErrorCode::ProtoVersion));
+}
+
+#[test]
+fn guest_waits_for_host_then_knock_appears() {
+    let mut h = H::new();
+    let (room, tok) = h.room();
+    let out = h.hello(2, &room, "Anna", None);
+    assert!(sent(&out, 2).contains(&ServerMsg::Waiting { host_online: false }));
+    let out = h.msg(2, ClientMsg::Knock);
+    assert!(sent(&out, 2).contains(&ServerMsg::Waiting { host_online: false }));
+    // Host arrives: sees the knock, the guest learns the host is online.
+    let out = h.hello(1, &room, "Tim", Some(tok));
+    assert!(sent(&out, 1).iter().any(|m| matches!(m, ServerMsg::Knock { name, .. } if name == "Anna")));
+    assert!(sent(&out, 2).contains(&ServerMsg::Waiting { host_online: true }));
+}
+
+#[test]
+fn admit_flow_and_roster() {
+    let mut h = H::new();
+    let (room, _, hpid, _) = host_live(&mut h, 1);
+    let (gpid, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let (_, roster, _, call) = h.s.debug_room(&room).unwrap();
+    assert!(call.is_some());
+    assert!(roster.contains(&hpid) && roster.contains(&gpid));
+}
+
+#[test]
+fn deny_closes_and_guest_can_knock_again() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let out = h.hello(2, &room, "Anna", None);
+    let (gpid, session) = welcome(&out, 2);
+    h.msg(2, ClientMsg::Knock);
+    let out = h.msg(1, ClientMsg::Deny { pid: gpid.clone() });
+    assert!(sent(&out, 2).contains(&ServerMsg::Denied));
+    assert!(closed(&out, 2));
+    assert!(sent(&out, 1).contains(&ServerMsg::KnockGone { pid: gpid.clone() }));
+    // Knock again on a new socket with the (not admitted) session token: same pid.
+    let out = h.hello(3, &room, "Anna", Some(session));
+    assert_eq!(welcome(&out, 3).0, gpid);
+    let out = h.msg(3, ClientMsg::Knock);
+    assert!(sent(&out, 1).iter().any(|m| matches!(m, ServerMsg::Knock { pid, .. } if *pid == gpid)));
+}
+
+#[test]
+fn admitted_session_resumes_without_knock() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (gpid, session) = guest_in(&mut h, 1, 2, &room, "Anna");
+    h.go(Input::Closed { conn: 2 });
+    let out = h.hello(3, &room, "Anna", Some(session));
+    assert_eq!(welcome(&out, 3).0, gpid);
+    assert!(joined_session(&out, 3).is_some(), "resumed straight into the call");
+    assert!(!sent(&out, 1).iter().any(|m| matches!(m, ServerMsg::Knock { .. })), "no knock card");
+}
+
+#[test]
+fn duplicate_session_newest_wins() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (_, session) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let out = h.hello(3, &room, "Anna", Some(session));
+    assert_eq!(error_code(&out, 2), Some(ErrorCode::DuplicateSession));
+    assert!(closed(&out, 2));
+    assert!(joined_session(&out, 3).is_some());
+}
+
+#[test]
+fn forged_token_is_unauthorized() {
+    let mut h = H::new();
+    let (room, _) = h.room();
+    let other = Server::new(Config::default(), Keys::new([9u8; 32]));
+    let (_, forged) = other.create_room(h.now(), &mut CountRng(5));
+    let out = h.hello(1, &room, "Mallory", Some(forged));
+    assert_eq!(error_code(&out, 1), Some(ErrorCode::Unauthorized));
+}
+
+#[test]
+fn guest_cannot_do_host_actions() {
+    let mut h = H::new();
+    let (room, _, hpid, _) = host_live(&mut h, 1);
+    let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    for m in [ClientMsg::Present { slide: 3, mode: Mode::Deck, how: How::Step }, ClientMsg::End, ClientMsg::Deny { pid: hpid.clone() }] {
+        let out = h.msg(2, m);
+        assert_eq!(error_code(&out, 2), Some(ErrorCode::Unauthorized));
+    }
+    let (_, _, pres, call) = h.s.debug_room(&room).unwrap();
+    assert_eq!(pres.slide, 0);
+    assert!(call.is_some());
+}
+
+#[test]
+fn presentation_is_broadcast_with_rev_and_in_snapshot() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let out = h.msg(1, ClientMsg::Present { slide: 4, mode: Mode::F2f, how: How::Step });
+    let m = sent(&out, 2);
+    assert!(matches!(m.as_slice(), [ServerMsg::Presentation { slide: 4, mode: Mode::F2f, .. }]), "{m:?}");
+    // A late joiner gets it in the snapshot.
+    let out = h.hello(3, &room, "Ben", None);
+    let (bpid, _) = welcome(&out, 3);
+    h.msg(3, ClientMsg::Knock);
+    let out = h.msg(1, ClientMsg::Admit { pid: bpid });
+    let snap = sent(&out, 3).into_iter().find_map(|m| match m {
+        ServerMsg::Joined { presentation, .. } => Some(presentation),
+        _ => None,
+    });
+    assert_eq!(snap.map(|p| (p.slide, p.mode)), Some((4, Mode::F2f)));
+}
+
+#[test]
+fn revs_are_contiguous_for_each_member() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let start = h.log.len();
+    h.msg(1, ClientMsg::Present { slide: 1, mode: Mode::Deck, how: How::Step });
+    h.msg(2, ClientMsg::Media { mic: true, cam: false });
+    h.msg(1, ClientMsg::Present { slide: 2, mode: Mode::Deck, how: How::Step });
+    for conn in [1, 2] {
+        let revs: Vec<u64> = sent(&h.log[start..], conn).iter().filter_map(|m| m.rev()).collect();
+        assert_eq!(revs.len(), 3, "conn {conn}: {revs:?}");
+        assert!(revs.windows(2).all(|w| w[1] == w[0] + 1), "conn {conn}: {revs:?}");
+    }
+}
+
+#[test]
+fn guest_socket_loss_marks_reconnecting_then_removes() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (gpid, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    h.go(Input::Closed { conn: 2 });
+    // keep the host socket alive
+    let mut out = vec![];
+    for _ in 0..16 {
+        h.msg(1, ClientMsg::Ping { ts: 0.0 });
+        out.extend(h.advance(1000));
+    }
+    assert!(sent(&out, 1).contains(&ServerMsg::Conn { pid: gpid.clone(), state: ConnState::Reconnecting }));
+    let mut out = vec![];
+    for _ in 0..50 {
+        h.msg(1, ClientMsg::Ping { ts: 0.0 });
+        out.extend(h.advance(1000));
+    }
+    assert!(sent(&out, 1).iter().any(|m| matches!(m, ServerMsg::Roster { left, .. } if left.iter().any(|l| l.pid == gpid && l.reason == "timeout"))));
+}
+
+#[test]
+fn host_absence_keeps_room_then_ends_after_ten_minutes() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    h.go(Input::Closed { conn: 1 });
+    let mut out = vec![];
+    for _ in 0..(9 * 60) {
+        h.msg(2, ClientMsg::Ping { ts: 0.0 });
+        out.extend(h.advance(1000));
+    }
+    assert!(h.s.debug_room(&room).unwrap().3.is_some(), "still live after 9 minutes");
+    assert!(!sent(&out, 2).iter().any(|m| matches!(m, ServerMsg::Ended { .. })));
+    for _ in 0..70 {
+        h.msg(2, ClientMsg::Ping { ts: 0.0 });
+        out.extend(h.advance(1000));
+    }
+    assert!(sent(&out, 2).iter().any(|m| matches!(m, ServerMsg::Ended { by: None })));
+    assert!(out.iter().any(|o| matches!(o, Output::Summary(s) if s.reason == "host_absent")));
+}
+
+#[test]
+fn room_reforms_from_tokens_after_restart() {
+    let mut h = H::new();
+    let (room, _, hpid, hsession) = host_live(&mut h, 1);
+    let (gpid, gsession) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let call = h.s.debug_room(&room).unwrap().3;
+    // "Restart": a new server with the same key.
+    h.s = Server::new(Config::default(), Keys::new([3u8; 32]));
+    let out = h.hello(12, &room, "Anna", Some(gsession));
+    assert_eq!(welcome(&out, 12).0, gpid);
+    assert!(joined_session(&out, 12).is_some());
+    let out = h.hello(11, &room, "Tim", Some(hsession));
+    assert_eq!(welcome(&out, 11).0, hpid);
+    assert!(joined_session(&out, 11).is_some());
+    let (_, roster, _, call2) = h.s.debug_room(&room).unwrap();
+    assert_eq!(call2, call);
+    assert_eq!(roster.len(), 2);
+}
+
+#[test]
+fn end_call_invalidates_admissions() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (_, gsession) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let out = h.msg(1, ClientMsg::End);
+    assert!(sent(&out, 2).iter().any(|m| matches!(m, ServerMsg::Ended { .. })));
+    assert!(closed(&out, 2));
+    assert!(out.iter().any(|o| matches!(o, Output::Summary(_))));
+    let out = h.hello(3, &room, "Anna", Some(gsession));
+    assert_eq!(error_code(&out, 3), Some(ErrorCode::CallEnded));
+}
+
+#[test]
+fn limits_room_full_and_lobby_full() {
+    let mut h = H::with(Config { max_participants: 2, max_waiting: 1, ..Config::default() });
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let out = h.hello(3, &room, "Ben", None);
+    welcome(&out, 3);
+    let out = h.msg(3, ClientMsg::Knock);
+    assert_eq!(error_code(&out, 3), Some(ErrorCode::RoomFull));
+    let out = h.hello(4, &room, "Cleo", None);
+    assert_eq!(error_code(&out, 4), Some(ErrorCode::LobbyFull));
+}
+
+#[test]
+fn knock_rate_limit() {
+    let mut h = H::with(Config { knocks_per_minute: 3, ..Config::default() });
+    let (room, _) = h.room();
+    h.hello(2, &room, "Anna", None);
+    for _ in 0..3 {
+        let out = h.msg(2, ClientMsg::Knock);
+        assert_eq!(error_code(&out, 2), None);
+    }
+    let out = h.msg(2, ClientMsg::Knock);
+    assert_eq!(error_code(&out, 2), Some(ErrorCode::RateLimited));
+}
+
+#[test]
+fn silent_sockets_are_closed() {
+    let mut h = H::new();
+    let (room, _) = h.room();
+    h.hello(2, &room, "Anna", None);
+    let out = h.advance(17_000);
+    assert!(closed(&out, 2));
+}
+
+#[test]
+fn bad_messages_are_answered_then_abuse_closes() {
+    let mut h = H::new();
+    h.go(Input::Open { conn: 1 });
+    let out = h.go(Input::Bad { conn: 1, err: ParseError::Invalid });
+    assert_eq!(error_code(&out, 1), Some(ErrorCode::BadMessage));
+    assert!(!closed(&out, 1));
+    let mut out = vec![];
+    for _ in 0..25 {
+        out.extend(h.go(Input::Bad { conn: 1, err: ParseError::Invalid }));
+    }
+    assert!(closed(&out, 1));
+}
+
+#[test]
+fn unload_leave_has_grace_for_reload() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (gpid, session) = guest_in(&mut h, 1, 2, &room, "Anna");
+    h.msg(2, ClientMsg::Leave { reason: "unload".into() });
+    h.go(Input::Closed { conn: 2 });
+    h.msg(1, ClientMsg::Ping { ts: 0.0 });
+    let out1 = h.advance(1000);
+    let out2 = h.hello(3, &room, "Anna", Some(session));
+    assert!(joined_session(&out2, 3).is_some());
+    let mut out3 = h.advance(6000);
+    out3.extend(out1);
+    assert!(!sent(&out3, 1).iter().any(|m| matches!(m, ServerMsg::Roster { left, .. } if left.iter().any(|l| l.pid == gpid))), "reload within grace keeps the guest");
+}
+
+#[test]
+fn going_away_on_shutdown() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    guest_in(&mut h, 1, 2, &room, "Anna");
+    let out = h.go(Input::Shutdown { retry_ms: 300 });
+    for c in [1, 2] {
+        assert!(sent(&out, c).contains(&ServerMsg::GoingAway { retry_ms: 300 }));
+    }
+}

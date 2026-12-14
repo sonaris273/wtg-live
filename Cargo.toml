@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/proto", "crates/core", "crates/dsp", "crates/room", "crates/sfu", "crates/server", "crates/sim"]
+
+[workspace.package]
+version = "2.0.0"
+edition = "2024"
+license = "UNLICENSED"
+publish = false
+rust-version = "1.85"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[workspace.dependencies]
+wtg-proto = { path = "crates/proto" }
+wtg-core = { path = "crates/core" }
+wtg-room = { path = "crates/room" }
+wtg-sfu = { path = "crates/sfu" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hmac = "0.12"
+sha2 = "0.10"
+base64 = "0.22"
+tracing = "0.1"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.wasm]
+inherits = "release"
+opt-level = "z"
+lto = true
+panic = "abort"

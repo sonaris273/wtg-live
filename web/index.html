@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title data-t="doc.title"></title>
+<link rel="preload" href="/schrift/Switzer-Extrabold.woff2" as="font" type="font/woff2" crossorigin>
+<script type="module" src="/src/main.ts"></script>
+</head>
+<body>
+<div id="app">
+
+  <section id="deck" data-t-aria="doc.deck">
+    <div id="stage" aria-live="polite"></div>
+  </section>
+
+  <section id="f2f" data-t-aria="doc.f2f">
+    <div class="world">
+      <div class="sky"></div>
+      <div class="halo"></div>
+      <div class="sun"></div>
+      <div class="sea"></div>
+      <div class="refl"></div>
+      <div class="birds"></div>
+      <div class="isle"></div>
+      <div class="grain"></div>
+      <div class="mini" data-t-aria="doc.brand"></div>
+      <div class="say">
+        <p class="eyebrow"><i></i><span data-t="f2f.eyebrow"></span></p>
+        <h1><span class="l1" data-t="f2f.l1"></span><span class="l2" data-t="f2f.l2"></span></h1>
+      </div>
+      <figure class="cam"><video id="camvid" playsinline muted></video><figcaption data-t="f2f.camStarting"></figcaption></figure>
+      <div class="cams" data-t-aria="doc.camsAria"></div>
+    </div>
+  </section>
+
+  <div id="people" aria-hidden="true"></div>
+
+  <div id="veil"></div>
+  <div id="rim"></div>
+  <div id="fx" aria-hidden="true">
+    <div class="shadow"></div>
+    <div class="rays"></div>
+    <div class="glow"></div>
+    <div class="rings"><i></i><i></i><i></i></div>
+    <div class="lockup"><div class="pin"></div><div class="word"></div></div>
+    <canvas class="sparks"></canvas>
+  </div>
+
+  <div id="progress"><i></i></div>
+
+  <nav id="ctl" data-t-aria="ctl.nav">
+    <button id="b-prev" data-t-title="ctl.prevTitle" data-t-aria="ctl.prev">
+      <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <span id="count">1 / 19</span>
+    <button id="b-next" data-t-title="ctl.nextTitle" data-t-aria="ctl.next">
+      <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    <span class="sep"></span>
+    <button id="b-f2f" class="main" data-t-title="ctl.f2fTitle"><span class="pinico"></span><b data-t="ctl.f2f"></b></button>
+    <button id="b-mic" data-t-title="ctl.micTitle" data-t-aria="ctl.mic" aria-pressed="true">
+      <svg viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5"/><path class="slash" d="M4 4l16 16"/></svg></button>
+    <button id="b-cam" data-t-title="ctl.camTitle" data-t-aria="ctl.cam" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2.5"/><path d="M16 11l5-3v8l-5-3z"/></svg></button>
+    <button id="b-grid" data-t-title="ctl.gridTitle" data-t-aria="ctl.grid">
+      <svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></button>
+    <button id="b-full" data-t-title="ctl.fullTitle" data-t-aria="ctl.full">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    <button id="b-help" data-t-title="ctl.helpTitle" data-t-aria="ctl.help">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.4 2.3c-.7.3-1 .8-1 1.5v.4M12 16.6v.2"/></svg></button>
+    <button id="b-call" class="callbtn" data-t-title="ctl.callTitle"><svg viewBox="0 0 24 24"><path d="M5 4.5h3.2l1.6 4-2 1.3a10 10 0 0 0 6.4 6.4l1.3-2 4 1.6V19a1.5 1.5 0 0 1-1.6 1.5A16 16 0 0 1 3.5 6.1 1.5 1.5 0 0 1 5 4.5z"/></svg><b data-t="ctl.call"></b></button>
+  </nav>
+
+  <div id="callbar" hidden><i></i><span></span><button id="cb-copy" class="pill" data-t="call.copyGuestLink"></button></div>
+  <div id="banner" hidden role="status"><span></span><button class="pill" hidden></button></div>
+  <div id="knock" aria-live="polite"></div>
+
+  <div id="setup" class="panel" hidden>
+    <div class="scard" role="dialog" aria-labelledby="s-h">
+      <div class="sprev">
+        <video id="svid" playsinline muted autoplay></video>
+        <div class="soff"><span data-t="setup.camOff"></span></div>
+        <div class="smeter" data-t-title="setup.meterTitle"><i></i></div>
+      </div>
+      <div class="sform">
+        <p class="eyebrow"><i></i><span class="s-eye"></span></p>
+        <h2 id="s-h" class="s-h"></h2>
+        <p class="s-sub"></p>
+        <label class="fld s-code" hidden><span data-t="setup.code.label"></span><input id="scode" maxlength="80" autocomplete="off" type="password" data-t-ph="setup.code.ph"></label>
+        <label class="fld s-name"><span data-t="setup.name"></span><input id="sname" maxlength="40" autocomplete="given-name" data-t-ph="setup.namePh"></label>
+        <div class="fld s-link"><span data-t="setup.link"></span>
+          <div class="row"><input id="slink" readonly data-t-aria="setup.link"><button id="scopy" class="pill" data-t="setup.copy"></button></div>
+          <a id="swa" class="lnk" target="_blank" rel="noopener" data-t="setup.wa"></a> · <button id="snew" class="lnk" data-t="setup.newLink"></button></div>
+        <div class="s-dev" hidden>
+          <label class="fld"><span data-t="setup.cam"></span><select id="scam"></select></label>
+          <label class="fld"><span data-t="setup.mic"></span><select id="smic"></select></label>
+        </div>
+        <div class="s-btns">
+          <button id="sallow" class="bigbtn" data-t="setup.allow"></button>
+          <button id="sgo" class="bigbtn" hidden data-t="setup.go"></button>
+          <button id="salt" class="lnk" data-t="setup.alt"></button>
+        </div>
+        <p class="s-state" role="status"></p>
+        <button id="sclose" class="x" data-t-aria="setup.close">×</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="grid" class="panel" hidden><div class="gridin"></div></div>
+
+  <div id="help" class="panel" hidden>
+    <div class="card">
+      <h2 data-t="help.title"></h2>
+      <dl></dl>
+      <p data-t="help.note"></p>
+      <button class="close" data-t="help.close"></button>
+    </div>
+  </div>
+
+  <div id="overlay" hidden></div>
+  <div id="toast" role="status"></div>
+</div>
+</body>
+</html>
