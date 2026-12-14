@@ -98,6 +98,7 @@ impl Media {
                     self.sfu.handle_timeout(Instant::now());
                     self.flush(&ctl).await;
                     metrics::gauge!("wtg_media_transports").set(self.sfu.peer_count() as f64);
+                    crate::observe::sfu(&self.sfu.counters);
                 }
             }
         }

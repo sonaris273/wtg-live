@@ -179,6 +179,7 @@ impl Actor {
     }
 
     fn input(&mut self, input: wtg_room::Input) {
+        crate::observe::input(&input);
         let outs = self.server.handle(now(self.started), &mut OsRng, input);
         for o in outs {
             self.output(o);
@@ -227,16 +228,10 @@ impl Actor {
     fn summary(&self, s: &CallSummary) {
         let line = serde_json::to_string(s).unwrap_or_default();
         tracing::info!(target: "wtg::summary", summary = %line, "call summary");
-        if let Some(dir) = &self.summary_dir {
-            let path = dir.join("summaries.jsonl");
-            let res = std::fs::create_dir_all(dir).and_then(|_| {
-                use std::io::Write;
-                let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path)?;
-                writeln!(f, "{line}")
-            });
-            if let Err(e) = res {
-                tracing::warn!(error = %e, "cannot write call summary");
-            }
+        if let Some(dir) = &self.summary_dir
+            && let Err(e) = crate::summaries::append(dir, &line)
+        {
+            tracing::warn!(error = %e, "cannot write call summary");
         }
     }
 }

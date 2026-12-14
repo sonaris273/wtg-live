@@ -195,6 +195,7 @@ export const de = {
     loss: 'Verlust',
     down: 'Empfang',
     up: 'Senden',
+    est: 'Möglich',
     layer: 'Bild',
     path: 'Weg',
     direct: 'direkt',

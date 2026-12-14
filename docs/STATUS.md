@@ -88,10 +88,19 @@ Done but unverified:
 Open (planned for M3): simulcast and layer selection, RTP-level forwarding, RED, BWE allocation and
 `publish`, impairment simulator, batched socket syscalls.
 
-## M3 — Quality and recovery (in progress)
+## M3 — Quality and recovery (done except one intermittent failure in scenario 9, see below; 2026-12-14)
 
-Done and verified so far (`cargo test -p wtg-sfu` → 18 pass; e2e commands below):
-- Impairment simulator (`test-hooks`): per participant and direction loss (random and burst), delay,
+Verify:
+- `cargo test --workspace` (sfu 18 pass incl. allocation and simulcast tests).
+- Full browser suite, from `e2e/` after `cargo build -p wtg-server --features test-hooks` (last build!) and
+  `cd web && npm run build`: `NODE_PATH=/usr/local/lib/node_modules_global npm test`.
+  Full runs on 2026-12-14 (21 tests, 22 with the M4 metrics test):
+  run 1 21/21 pass; run 2 20/21 (scenario 7: `video resumes within 2 s of the network returning
+  (1293 / 3026 ms)`; fixed, see below); after the fix run 3 (media + recovery files) 8/8, run 4 21/22
+  (scenario 9: `10 % loss, up: concealment 3.20 % <= 2 %`), run 5 22/22.
+
+Done and verified:
+- Impairment simulator (`test-hooks` only): per participant and direction loss (random and burst), delay,
   jitter, rate cap with queue, blackhole; `POST /debug/impair`.
 - Simulcast: the camera sends `q`/`h`/`f` (VP8, `L1T3`); the SFU picks per receive slot the smallest layer
   that covers the reported tile, capped by the subscriber's downlink estimate (`str0m` send-side BWE with
@@ -101,21 +110,70 @@ Done and verified so far (`cargo test -p wtg-sfu` → 18 pass; e2e commands belo
   in-memory simulcast tests (layer follows tile size, publish pauses unused layers, timestamps continuous
   across a layer switch, hidden tile gets no video).
 - `publish` control: the client applies the server's layer choice (`peer.ts`).
-- RED towards subscribers (distances 1 and 2), on at every rate; RED listed first for the microphone in the
-  answer.
-- Recovery: scenario 7 (5 s blackhole), 7b (15 s, ICE restart), 8 (server restart) pass:
-  `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node --experimental-strip-types --test recovery.test.cjs`.
-- Scenario 10 (downlink cap 300 then 80 kbit/s) passes:
-  `... --test quality.test.cjs`.
+- RED towards subscribers (distances 1 and 2), on at every rate. RED is listed first for the microphone in
+  the answer; whether Chromium then sends RED uplink is **not verified** (its stats still report
+  `audio/opus` as the codec).
+- Scenario 7 (5 s blackhole; audio back 65–343 ms, video 65–1509 ms). One run (run 2) took 3026 ms for
+  video: the burst of frames after the outage made the receiver's delay-based estimate drop to 311 kbit/s
+  and video paused for 2.5 s. Fix: after a pause in what the SFU sends to a participant, the estimator is
+  restarted from the last usable estimate and not lowered for 2 s (`RESUME_GRACE`); no failure since
+  (runs 3–5). Scenario 7b (15 s, ICE restart; audio 56–170 ms, video 506–3292 ms). Scenario 8 (server
+  restart; all media back 1.7–2.1 s after the stop).
+- Scenario 10 (downlink 300 then 80 kbit/s): steps down to `q` in 1.1–2.1 s, video paused after 1.3–1.7 s
+  at 80 kbit/s with the banner, audio concealment 0–0.2 %; after release video resumes in 10.6–14.6 s and
+  the full layer is back in 11–18 s (probing is slow by design: one step per probe round).
+- Scenario 12 (latency, time code in the fake camera, click track in the fake microphone):
+  loopback glass-to-glass p50 44–73 ms, p95 62–104 ms; mouth-to-ear p50 76–90 ms, p95 80–105 ms.
+  "Regional" (15 ms ± 5 ms added each way on every leg, RTT 33–40 ms): glass-to-glass p50 100–124 ms,
+  p95 116–202 ms; mouth-to-ear p50 124–142 ms, p95 129–150 ms. Numbers in `$WTG_SCRATCH/latency.json`.
 
-Known failing: scenario 9 fails in some runs on the uplink direction at 10 % loss (concealment 0.5–3.7 %
-over 11 runs against the test's 2 % threshold); details in the M3 summary once M3 is closed.
+Known intermittent failure: **scenario 9** (random loss) fails in some runs on the uplink direction at
+10 % loss. Uplink audio concealment over about 14 runs: 0.25–3.65 % at 10 % loss (threshold 2 %; failed
+in about 4 runs, last in run 4 with 3.20 %), 1.6–3.9 % at 20 % loss (threshold 5 %; never failed). Downlink 0–1.55 %. Most likely
+cause: frames recovered from RED arrive late and NetEQ conceals before they arrive; unconfirmed because
+uplink RED use by Chromium is not verified (see above). The threshold was not changed.
 
-Open: scenario 12 (latency), RTP-level forwarding (see deviations), STATUS summary.
+Deviations 14–17 in `docs/SPEC.md` (frame-level forwarding kept; temporal dropping only as instant
+reaction; lowest layer always on; scenario 7 does not cause an ICE restart in Chromium).
 
-## M4 — Production
+## M4 — Production (in progress; acceptance not demonstrated, see below)
 
-Not started.
+Done and verified:
+- Relay integration: `static-secret` (coturn TURN REST credentials, M1) and `cloudflare` (fetch and refresh of
+  ICE servers from the Cloudflare API, both answer formats): `cargo test -p wtg-server` (12 pass; the fetch
+  test runs against a local mock server with a fake token). **Not verified against the real Cloudflare API**
+  (no account here).
+- Limits and security headers: done in M1 (`cargo test -p wtg-server`, `cargo test -p wtg-room`).
+- Metrics (spec 15): join time histogram, candidate type in use, round trip, loss, bitrate and estimate per
+  direction, concealment, layer distribution, downlink health, keyframe requests, forwarding delay, errors by
+  code, ICE restarts, resumes. Verified by the e2e test "metrics: join time, candidate type, layers, estimate
+  and keyframe requests are exported" (`cd e2e && ... --test media.test.cjs`).
+- Call summaries: one file per UTC day, files older than 30 days deleted
+  (`cargo test -p wtg-server summaries`).
+- Presenter overlay (Shift+D) shows round trip, loss, bitrate, the server's estimate ("Möglich") and the layer
+  per participant; verified in the same e2e test (row for the guest with estimate and layer).
+- `wtg-live-server healthcheck` (used by the image's health check): checked by hand against a running server
+  (exit 0 while up, 1 when stopped).
+- Release build as in the Dockerfile: `cargo build --release --locked -p wtg-server` passes; `npm run build`
+  passes (JS before call 60.0 kB gz of 120, WASM 105.3 kB gz of 150).
+- `docker compose config --quiet` passes for `deploy/compose.yaml` (with and without `--profile coturn`).
+- `cargo deny check` (advisories, bans, licenses, sources): ok. `npm audit`: 0 vulnerabilities.
+- Docs: `docs/OPERATIONS.md`, `docs/LIES_MICH.md`, `docs/MANUAL_TESTS.md` (manual checklist written; no
+  results recorded yet).
+- Soak: script `e2e/soak.cjs` (30 minutes, three participants); result recorded below once run.
+
+Done but unverified:
+- `Dockerfile`, `deploy/compose.yaml`, `deploy/Caddyfile`: no Docker daemon in this environment, so the image
+  was never built and `docker compose up` was never run. The acceptance "`docker compose up` yields a working
+  call on a clean machine" is therefore **not demonstrated**. Caddy's configuration was not validated (no
+  `caddy` binary).
+- CI workflow `.github/workflows/ci.yml`: never run (runs only on GitHub).
+- Uplink RED from Chromium (see M3).
+
+Open:
+- First real deployment and a manual test round (`docs/MANUAL_TESTS.md`), including Safari, Firefox,
+  mobile and relayed networks.
+- Server capacity measurement (participants per vCPU).
 
 ## M5 — Beyond Meet
 

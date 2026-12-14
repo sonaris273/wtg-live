@@ -1,0 +1,8 @@
+target
+**/node_modules
+web/dist
+web/src/wasm/pkg
+data
+legacy
+e2e
+.git

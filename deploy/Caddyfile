@@ -1,0 +1,12 @@
+# TLS, HTTP/2 and the WebSocket proxy in front of wtg-live (spec 16.2). HTTP/3 stays off so that UDP 443
+# remains free (for a TURN-over-443 relay on the same machine).
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+{$WTG_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8080
+}

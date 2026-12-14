@@ -862,9 +862,47 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     packetises it again per receiver. Packets of a video frame therefore leave the server when the frame
     is complete, not one by one; audio (one packet per frame) is unaffected. RTP-level forwarding is
     M3 work as the spec requires.
-12. **Only Opus and VP8 are negotiated in M2.** H.264 (9.4) is not offered yet: with frame-level forwarding
-    every receiver must decode the sender's codec, and all automated tests run on Chromium (VP8).
-    Revisit with simulcast in M3.
+12. **Only Opus and VP8 are negotiated (M2, still in M3).** H.264 (9.4) is not offered: every receiver must
+    decode the sender's codec (no transcoding), all automated tests run on Chromium (VP8), and mixing
+    codecs in one room needs a per-room codec choice the spec does not define. Owner decision (see
+    STATUS): offer H.264 only for devices without VP8 hardware, after manual Safari/iOS tests.
 13. **No batched socket syscalls yet** (9.6). One `recv_from`/`send_to` per datagram. The measured
     forwarding delay is far inside the target; batching is a throughput optimisation for the capacity
     target (≥ 50 calls per vCPU), which is not measured yet.
+14. **Forwarding stays frame-level in M3** (9.4 requires RTP-level by M3). `str0m` reassembles each frame and
+    packetises it again per receiver, in its frame-level API. What this costs, measured: forwarding delay
+    p50 0.05–0.06 ms, p99 0.18–0.25 ms (target p50 < 1 ms, p99 < 5 ms); glass to glass 53–73 ms p50 on
+    loopback (target 200 ms). What it keeps: sequence and timestamp continuity across layer and source
+    switches (timestamps by offset; sequence numbers and VP8 picture ids are written new by `str0m`),
+    temporal-layer dropping (the VP8 layer index comes with each frame), NACK/RTX per leg (`str0m`
+    on both sides), RED recovery on the uplink. What it loses: packets of a video frame leave together
+    when the frame is complete, not one by one (about one frame's packet spread, a few ms at 720p); RTX
+    is per leg, not end to end. RTP-level forwarding was not attempted for time: it needs own SSRC,
+    sequence and picture-id rewriting, RED stripping and keyframe detection, with new risk; the measured
+    numbers do not call for it. Owner decision.
+15. **Higher simulcast layers are only planned at full frame rate** (9.4, 11.3). Dropping temporal layers is
+    used as the instant reaction (while a lower spatial layer waits for its keyframe the current one is
+    cut to its base rate at once) and on the lowest layer before video pauses. Steady states like
+    "640×360 at 5 fps" are avoided because a smaller picture at full frame rate looks better for faces.
+16. **The lowest simulcast layer always stays on** (9.4 `publish`: "unused layers are paused"). It costs
+    about 100–150 kbit/s of uplink, and it gives the browser a layer to fall back to when its uplink cannot
+    carry the watched one (observed under 20 % loss and after outages: with only `h` active the browser
+    suspended video entirely). A requested layer that does not arrive within 2 s counts as failed and the
+    receiver gets the next lower one; it is retried after 10 s.
+17. **Scenario 7 (5 s blackhole) does not trigger an ICE restart in Chromium** (17). Chromium keeps the
+    ICE connection "connected" through a 5 s outage, so media simply resumes (65–343 ms after the network
+    returns). The ICE restart path is verified by an extra scenario 7b (15 s blackhole, transport goes
+    through "restarting", `gen` 3, media back within 2 s).
+
+18. **The image carries a glibc binary, not a static one** (16.1). The musl target is not available in the
+    build environment used here, and `str0m`'s crypto pulls in `aws-lc-sys` (C code), which makes a static
+    musl build fragile. The runtime image is `debian:bookworm-slim` with the dynamically linked binary
+    (links only libc, libm, libgcc_s). Same behaviour; the image is larger than a scratch image would be.
+19. **Cloudflare relay credentials are shared by all clients until the next refresh** (9.1, 16.3). The server
+    fetches one set of ICE servers from the Cloudflare API at start and every half lifetime, and hands the
+    same set to every `welcome`. Fetching per participant would put an API round trip into every join (the
+    join-time target is 1.5 s) and couple joins to the API's availability. The credentials only open the
+    relay, which is billed per use; leaked ones expire with the refresh.
+20. **The self-hosted coturn profile has no TURN over TLS on 443** (9.1 step 3). Caddy holds TCP 443 on the
+    same machine, so the Compose profile serves TURN over UDP and TCP on port 3479 only. TURN over TLS 443 is
+    available with relay mode `cloudflare`, or with coturn on a second IP address (not prepared).

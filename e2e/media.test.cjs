@@ -61,6 +61,34 @@ test('scenario 1: host starts, guest is admitted, both receive audio and video; 
   assert.ok(d.joinMs <= 2500, `join within p95 target (${d.joinMs} ms)`);
 });
 
+test('metrics: join time, candidate type, layers, estimate and keyframe requests are exported (spec 15)', async () => {
+  const host = await person('host'), guest = await person('guest');
+  const link = await C.hostStart(host, server);
+  await C.guestJoin(host, guest, link, 'Lena');
+  const gp = await Mx.pidOf(guest.page);
+  await Mx.receives(host.page, gp, { what: 'at host' });
+  // Clients send a stats sample every 5 s; the first one carries the join time.
+  const m = await waitFor(async () => {
+    const m = await Mx.metrics(server.url);
+    return (m.get('wtg_join_seconds_count') ?? 0) >= 1 && (m.get('wtg_client_samples_total{candidate="direct"}') ?? 0) >= 2 && m;
+  }, { what: 'join time and candidate samples in /metrics', timeout: 20000, interval: 500 });
+  const has = prefix => [...m.keys()].some(k => k.startsWith(prefix) && m.get(k) > 0);
+  for (const k of ['wtg_layer_samples_total{layer=', 'wtg_client_estimate_kbps_count{dir="down"}', 'wtg_client_rtt_seconds_count',
+    'wtg_client_bitrate_kbps_count{dir="up"}', 'wtg_keyframe_requests_total', 'wtg_rooms', 'wtg_participants']) {
+    assert.ok(has(k), `metric ${k}`);
+  }
+  // Presenter overlay (Shift+D): one row for the guest with round trip, layer and the server's estimate.
+  await host.page.keyboard.press('Shift+D');
+  const row = await waitFor(() => host.page.evaluate(() => {
+    const o = document.querySelector('#overlay');
+    if (!o || o.hidden) return null;
+    const cells = [...o.querySelectorAll('tr')].slice(1).map(tr => [...tr.children].map(td => td.textContent));
+    return cells.find(c => c[0] === 'Lena' && /kbit\/s/.test(c[5]) && /^(q|h|f)/.test(c[6])) ?? null;
+  }), { what: 'overlay row for the guest with estimate and layer', timeout: 15000, interval: 500 });
+  console.log(`  overlay row: ${JSON.stringify(row)}`);
+  console.log(`  join histogram count ${m.get('wtg_join_seconds_count')}, sum ${m.get('wtg_join_seconds_sum')} s; layers ${[...m.keys()].filter(k => k.startsWith('wtg_layer_samples_total')).map(k => `${k.slice(24)}=${m.get(k)}`).join(' ')}`);
+});
+
 test('scenario 3: three and four participants, slot map correct, everyone receives everyone', async () => {
   const host = await person('host'), g1 = await person('g1'), g2 = await person('g2'), g3 = await person('g3');
   const link = await C.hostStart(host, server);

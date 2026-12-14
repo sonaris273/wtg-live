@@ -11,3 +11,13 @@ Quick start (development):
 
     cd web && npm install && npm run build && cd ..
     cargo run -p wtg-server            # http://localhost:8080
+
+Production: `deploy/` (Docker Compose with Caddy, optional coturn); see `docs/OPERATIONS.md`.
+
+Checks:
+
+    cargo fmt --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+    cargo build -p wtg-server --features test-hooks      # the browser tests need the test hooks
+    cd e2e && NODE_PATH=<playwright install> npm test    # Chromium end-to-end suite
+    cd e2e && node soak.cjs                              # 30-minute soak (WTG_SOAK_MIN to change)
+    cargo deny check                                     # advisories, bans, licenses, sources

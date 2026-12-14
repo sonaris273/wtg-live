@@ -3,6 +3,7 @@
 //! Usage:
 //!   wtg-live-server [--config wtg-live.toml]
 //!   wtg-live-server hash-code <code>     prints a salted hash for `host_codes`
+//!   wtg-live-server healthcheck          exit code 0 if /healthz answers ok
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
 mod api;
@@ -12,9 +13,11 @@ mod control;
 mod debug;
 mod http;
 mod media;
+mod observe;
 mod relay;
 mod secret;
 mod state;
+mod summaries;
 mod ws;
 
 use axum::routing::{get, post};
@@ -43,9 +46,29 @@ fn hash_code_cmd(code: &str) {
     println!("{}", wtg_proto::token::hash_code(&salt, code));
 }
 
+/// `wtg-live-server healthcheck`: exit 0 if `/healthz` on `WTG_HTTP_LISTEN` answers ok (for the container's
+/// health check; the image has no curl).
+fn healthcheck() -> i32 {
+    use std::io::{Read, Write};
+    let listen = std::env::var("WTG_HTTP_LISTEN").unwrap_or_else(|_| "127.0.0.1:8080".into());
+    let addr = listen.replace("0.0.0.0", "127.0.0.1");
+    let Ok(mut s) = std::net::TcpStream::connect(&addr) else { return 1 };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(3)));
+    if write!(s, "GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n").is_err() {
+        return 1;
+    }
+    let mut out = String::new();
+    let _ = s.read_to_string(&mut out);
+    let ok = out.split_whitespace().nth(1) == Some("200") && out.contains("\"ok\":true");
+    if ok { 0 } else { 1 }
+}
+
 #[tokio::main]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("healthcheck") {
+        std::process::exit(healthcheck());
+    }
     if args.get(1).map(String::as_str) == Some("hash-code") {
         match args.get(2) {
             Some(code) => hash_code_cmd(code),
@@ -82,8 +105,8 @@ async fn run(cfg: config::Config) -> Result<(), String> {
     if cfg.host_codes.is_empty() {
         tracing::warn!("no host_codes configured: nobody can create rooms (see `wtg-live-server hash-code`)");
     }
-    let metrics = metrics_exporter_prometheus::PrometheusBuilder::new()
-        .install_recorder()
+    let metrics = observe::buckets(metrics_exporter_prometheus::PrometheusBuilder::new())
+        .and_then(|b| b.install_recorder())
         .map_err(|e| tracing::warn!(error = %e, "metrics disabled"))
         .ok();
     let mut epoch = [0u8; 16];
@@ -104,6 +127,7 @@ async fn run(cfg: config::Config) -> Result<(), String> {
     let started = Instant::now();
     let gauges = Arc::new(control::Gauges::default());
     let relay = Arc::new(relay::Relay::new(&cfg.relay));
+    relay.spawn_refresh();
     let relay_mode = relay.mode().to_string();
     let (ctl_tx, ctl_rx) = mpsc::channel(control::ACTOR_QUEUE);
     let actor = control::Actor {

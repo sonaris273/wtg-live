@@ -532,9 +532,9 @@ function drawOverlay(): void {
     const name = people.get(r.pid)?.name ?? r.pid;
     const way = r.s.cand === 'relay' ? o.relay : r.s.cand ? o.direct : '–';
     const grade = o.grade[r.s.gradeDown ?? ''] ?? '–';
-    return [name, num(r.s.rtt, 'ms'), pct(r.s.lossDown), num(r.s.kbpsDown, 'kbit/s'), num(r.s.kbpsUp, 'kbit/s'), r.layer, way, grade];
+    return [name, num(r.s.rtt, 'ms'), pct(r.s.lossDown), num(r.s.kbpsDown, 'kbit/s'), num(r.s.kbpsUp, 'kbit/s'), num(r.est, 'kbit/s'), r.layer, way, grade];
   });
-  const head = ['', o.rtt, o.loss, o.down, o.up, o.layer, o.path, ''];
+  const head = ['', o.rtt, o.loss, o.down, o.up, o.est, o.layer, o.path, ''];
   const h3 = document.createElement('h3'); h3.textContent = o.title;
   const table = document.createElement('table');
   [head, ...rows].forEach((row, k) => {

@@ -76,6 +76,8 @@ pub struct Relay {
     /// Cloudflare Realtime TURN key id and API token (prefer env).
     pub cloudflare_key_id: Option<String>,
     pub cloudflare_api_token: Option<String>,
+    /// Base URL of Cloudflare's API (tests point this at a local server).
+    pub cloudflare_api: Option<String>,
     /// Lifetime of generated relay credentials.
     pub ttl_secs: u64,
 }
@@ -175,6 +177,9 @@ impl Config {
         }
         if let Some(v) = get("WTG_CLOUDFLARE_API_TOKEN") {
             self.relay.cloudflare_api_token = Some(v);
+        }
+        if let Some(v) = get("WTG_CLOUDFLARE_API") {
+            self.relay.cloudflare_api = Some(v);
         }
         if let Some(v) = get("WTG_MAX_PARTICIPANTS") {
             self.limits.participants_per_room = v.parse().map_err(|_| "WTG_MAX_PARTICIPANTS")?;

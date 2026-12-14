@@ -53,6 +53,8 @@ const LAYER_RETRY: Duration = Duration::from_secs(10);
 /// No packet from a participant for this long is an outage: the allocation freezes, and when packets
 /// return the downlink estimator restarts from the estimate before the outage.
 const OUTAGE_AFTER: Duration = Duration::from_secs(1);
+/// How long after a pause in sending the estimate is held (see `Peer::resume_grace`).
+const RESUME_GRACE: Duration = Duration::from_secs(2);
 /// While the downlink estimate holds video back, a probe for more is re-armed this often.
 const PROBE_EVERY: Duration = Duration::from_secs(4);
 /// Simulcast layer names in quality order (spec 9.4); other rids sort after these in offer order.
@@ -190,6 +192,9 @@ struct Peer {
     /// Bytes sent to this participant, and the estimate the allocation last used.
     sent: Meter,
     usable_est: u64,
+    /// After a pause in what is sent to this participant (the source's outage, everyone's camera off), the
+    /// burst at resumption is no congestion evidence: until then the estimate is not lowered.
+    resume_grace: Option<Instant>,
     /// As a subscriber: downlink estimate in bit/s, tile height per source, starved state.
     estimate: Option<u64>,
     tiles: BTreeMap<Pid, u32>,
@@ -526,7 +531,14 @@ impl Sfu {
                 for m in &mut p.meters {
                     m.tick(now, dt);
                 }
+                let was_idle = p.sent.rate.is_none();
                 p.sent.tick(now, dt);
+                if was_idle && p.sent.rate.is_some() && p.connected {
+                    tracing::info!(%pid, est = p.usable_est, "sending again after a pause; estimate held");
+                    p.rtc.bwe().reset(Bitrate::bps(p.usable_est));
+                    p.estimate = Some(p.usable_est);
+                    p.resume_grace = Some(now + RESUME_GRACE);
+                }
                 if p.check_layers(now) {
                     tracing::info!(%pid, failed = ?p.failed_at.iter().map(Option::is_some).collect::<Vec<_>>(), "layers");
                 }
@@ -615,6 +627,7 @@ impl Sfu {
                     probe_at: None,
                     sent: Meter::default(),
                     usable_est: BWE_INITIAL_KBPS * 1000,
+                    resume_grace: None,
                     estimate: None,
                     tiles: BTreeMap::new(),
                     weak: false,
@@ -1000,7 +1013,8 @@ impl Sfu {
         // congestion, so the last tested value stays.
         let raw = p.estimate.unwrap_or(BWE_INITIAL_KBPS * 1000);
         let tested = p.sent.rate.unwrap_or(0.0) >= raw as f64 * 0.5;
-        let est = if tested { raw } else { raw.max(p.usable_est) };
+        let grace = p.resume_grace.is_some_and(|t| now < t);
+        let est = if tested && !grace { raw } else { raw.max(p.usable_est) };
         let audio_cost = audio as f64 * AUDIO_COST;
         let a = alloc::allocate(est as f64 * BUDGET_SHARE - audio_cost, &wants);
         let Some(p) = self.peers.get_mut(pid) else { return };

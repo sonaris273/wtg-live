@@ -1,0 +1,28 @@
+# wtg-live server configuration (spec 16.3). Every key can be overridden by a WTG_* environment variable
+# (see docs/OPERATIONS.md); secrets belong in .env, not here.
+public_url = "https://live.example.org"
+http_listen = "127.0.0.1:8080"
+udp_port = 3478
+udp_bind = "0.0.0.0"
+public_ips = []
+host_codes = []
+secret_file = "/app/data/token.secret"
+web_root = "/app/web"
+summary_dir = "/app/data/summaries"
+log_level = "info"
+log_json = true
+
+[relay]
+mode = "none"
+# For static-secret: TURN URLs of the coturn service.
+urls = ["turn:live.example.org:3479?transport=udp", "turn:live.example.org:3479?transport=tcp"]
+ttl_secs = 3600
+
+[limits]
+participants_per_room = 8
+waiting_per_room = 10
+rooms = 200
+sockets_per_ip = 30
+rooms_created_per_ip_per_hour = 30
+knocks_per_minute = 10
+unadmitted_transport_secs = 600

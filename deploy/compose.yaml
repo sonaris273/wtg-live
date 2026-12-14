@@ -1,0 +1,55 @@
+# WTG Live v2 production stack (spec 16.2). From this directory:
+#   cp .env.example .env && cp wtg-live.toml.example wtg-live.toml   (then edit both)
+#   docker compose up -d --build
+# Both services use host networking: Caddy needs ports 80/443, the SFU its UDP port, and Caddy reaches the
+# server on 127.0.0.1:8080.
+services:
+  wtg-live:
+    build:
+      context: ..
+      args:
+        WTG_BUILD: ${WTG_BUILD:-compose}
+    image: wtg-live:latest
+    network_mode: host
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./wtg-live.toml:/app/config/wtg-live.toml:ro
+      - wtg-data:/app/data
+    stop_grace_period: 5s
+
+  caddy:
+    image: caddy:2
+    network_mode: host
+    restart: unless-stopped
+    environment:
+      WTG_DOMAIN: ${WTG_DOMAIN:?set WTG_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - wtg-live
+
+  # Optional self-hosted relay (spec 9.1): `docker compose --profile coturn up -d`, relay mode
+  # `static-secret` in wtg-live.toml, and the same secret in WTG_RELAY_SECRET.
+  coturn:
+    image: coturn/coturn:4
+    profiles: [coturn]
+    network_mode: host
+    restart: unless-stopped
+    command:
+      - -n
+      - --use-auth-secret
+      - --static-auth-secret=${WTG_RELAY_SECRET:-}
+      - --realm=${WTG_DOMAIN}
+      - --listening-port=3479
+      - --no-cli
+      - --no-tlsv1
+      - --no-tlsv1_2
+      - --fingerprint
+
+volumes:
+  wtg-data:
+  caddy-data:
+  caddy-config:
