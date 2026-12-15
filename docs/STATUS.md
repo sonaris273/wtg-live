@@ -659,6 +659,21 @@ Checked in Chromium only: `transition`, `visual`, `spots` and `offer` tests, 17/
 re-test in Safari. Also fixed a test race in `offer.test.cjs` (the host's count-up was read before it ended:
 "739,03 €" against "739,00 €"); the test now waits for the host's end state as it does for the guest's.
 
+Second follow-up (2026-12-15): the owner re-tested in Safari: still black, on every switch from Face to Face
+to the slides; the flight itself looks right, the black comes when it ends, then the slide is painted again.
+So it is the end of the flight, where the prototype's way takes the mask, the z-index and the opacity off the
+next view. New for Safari and iOS (`HOLE` in `web/src/ui/logo-transition.ts`, chosen by `navigator.vendor`
+and `mask-composite` support; `window.__wtgHole` forces it for tests): the next view lies below, already in
+the state it keeps, and the old view and the veil above it get a pin-shaped hole that grows (pin layer
+excluded from a full layer, `.holed`; the rim becomes a ring, `#rim.ring`). When the flight ends only the
+cover goes away. Chromium keeps the prototype's way (pixel parity).
+Verified in Chromium with the path forced: `transition.test.cjs` has two more tests (panel open, panel
+minimised) with the same per-frame checks, plus: the next view's computed visibility, z-index, opacity and
+mask are the same before and after the flight ends, it is never masked or faded, and the last frame differs
+from the state after it in 0.03-0.33 % of pixels. `transition`, `visual`, `spots`: 14/14.
+Not verified: Safari itself (how it draws `mask-composite: exclude` every frame, and whether the black is
+gone). Open: the owner's re-test.
+
 Where the chip still lies on slide content: at 1440x900 it overlaps the stage's bottom 13 px, at
 960x600 the bottom-left 28 px (empty on the tested slides); at 800x450 the stage fills the window and the
 compact chip lies on the start of slide 16's footer line ("Einmalig · Kein Abo · Alles drin"), which the

@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { startServer, launch, MANUAL_INIT, waitFor, sleep, SCRATCH } = require('./lib/harness.cjs');
 const C = require('./lib/call.cjs');
+const { compare } = require('./lib/pixels.cjs');
 
 const OUT = path.join(SCRATCH, 'transition');
 fs.mkdirSync(OUT, { recursive: true });
@@ -51,6 +52,15 @@ const geometry = page => page.evaluate(() => {
     const r = dest.getBoundingClientRect();
     if (w > 2 && Number(st.opacity) > 0.02) hole = { l: r.left + x, t: r.top + y, w, h, cx: r.left + x + w / 2, cy: r.top + y + h / 2 };
   }
+  // Hole in the cover (Safari's way, logo-transition.ts): the hole is the first mask layer of the veil.
+  const veil = q('#veil.holed');
+  if (!dest && veil) {
+    const st = getComputedStyle(veil);
+    const [w, h] = (st.maskSize || st.webkitMaskSize).split(',')[0].trim().split(' ').map(parseFloat);
+    const [x, y] = (st.maskPosition || st.webkitMaskPosition).split(',')[0].trim().split(' ').map(parseFloat);
+    const r = veil.getBoundingClientRect();
+    if (w > 2) hole = { l: r.left + x, t: r.top + y, w, h, cx: r.left + x + w / 2, cy: r.top + y + h / 2 };
+  }
   const panel = document.body.classList.contains('offer') ? q('#offer').getBoundingClientRect().right : 0;
   return {
     pinVis, pin: box(pin), lockup: box(lockup), lockupScaled: lockup.style.transform !== '', hole,
@@ -63,7 +73,18 @@ const geometry = page => page.evaluate(() => {
  * Runs one transition on `page` (already started by `start`), seeking it frame by frame, and checks every
  * frame. Returns the frames for the strip.
  */
-async function check(page, what, start) {
+/** What the next view's own layers depend on; with a hole in the cover none of it may change when the flight ends. */
+const destStyle = page => page.evaluate(() => {
+  const e = document.querySelector('.dest'); if (!e) return null;
+  const st = getComputedStyle(e);
+  return { id: e.id, visibility: st.visibility, zIndex: st.zIndex, opacity: st.opacity, mask: st.maskImage || st.webkitMaskImage };
+});
+const styleOf = (page, id) => page.evaluate(id => {
+  const st = getComputedStyle(document.getElementById(id));
+  return { id, visibility: st.visibility, zIndex: st.zIndex, opacity: st.opacity, mask: st.maskImage || st.webkitMaskImage };
+}, id);
+
+async function check(page, what, start, hole = false) {
   await start();
   await waitFor(() => page.evaluate(() => !!window.__wtg.cur), { what: `${what}: transition started` });
   const dur = await page.evaluate(() => window.__wtg.cur.dur);
@@ -96,10 +117,31 @@ async function check(page, what, start) {
       shots.push(png);
     }
   }
+  // The last frame of the flight against the state after it.
+  await page.evaluate(d => window.__wtg.seek(d), dur);
+  const before = await destStyle(page);
+  const g = await geometry(page);
+  const clip = { x: g.area.l, y: 0, width: g.area.r - g.area.l, height: VP.height };
+  const lastFrame = await page.screenshot({ clip });
   await page.evaluate(() => window.__wtg.finish());
   const png = await page.screenshot();
   const L = await lum(png);
   assert.ok(!(L.mean < 14 && L.sd < 6), `${what}: end frame not black`);
+  if (hole) {
+    // With a hole in the cover the next view is not touched when the flight ends: same computed style, and
+    // (controls hidden, they come back afterwards) the same picture as the last frame of the flight.
+    assert.ok(before, `${what}: the next view is shown at the end of the flight`);
+    assert.deepStrictEqual(await styleOf(page, before.id), before, `${what}: the next view's style does not change when the flight ends`);
+    assert.strictEqual(before.mask, 'none', `${what}: the next view is never masked`);
+    assert.strictEqual(before.opacity, '1', `${what}: the next view is never faded`);
+    await page.addStyleTag({ content: '#ctl,#progress,#toast,#offer-chip,#callbar{visibility:hidden!important}' }).then(async tag => {
+      const after = await page.screenshot({ clip });
+      await tag.evaluate(e => e.remove());
+      const r = await compare(cmp, lastFrame, after);
+      console.log(`  ${what}: last frame vs. after the flight: ${(r.ratio * 100).toFixed(3)} % of pixels differ (max ${r.max})`);
+      shots.push(lastFrame, after);
+    });
+  }
   console.log(`  ${what}: ${n} frames, pin and hole one shape in ${aligned}, ${blackChecked + 1} frames checked for black`);
   assert.ok(aligned >= 5, `${what}: the flight was sampled (${aligned} frames)`);
   return shots;
@@ -116,19 +158,21 @@ async function strip(name, shots) {
 }
 const press = page => () => page.evaluate(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true })));
 
-for (const [label, min, hash] of [['panel open', false, '#folie-1'], ['panel minimised', true, '#folie-1'], ['panel open, price slide', false, '#folie-16']]) {
+for (const [label, min, hash, hole] of [['panel open', false, '#folie-1'], ['panel minimised', true, '#folie-1'], ['panel open, price slide', false, '#folie-16'],
+  ['hole in the cover (Safari), panel open', false, '#folie-1', true], ['hole in the cover (Safari), panel minimised', true, '#folie-5', true]]) {
   test(`logo transition, ${label}: one logo, centred, never a black stage, in both directions`, { timeout: 180000 }, async () => {
     const ctx = await browser.newContext({ viewport: VP, deviceScaleFactor: 1 });
     await ctx.addInitScript(MANUAL_INIT);
+    if (hole) await ctx.addInitScript(() => { window.__wtgHole = true; });
     await ctx.addInitScript(m => { localStorage.setItem('wtg-live-offer-min', String(m)); }, min);
     const page = await ctx.newPage();
     await page.goto(server.url + '/' + hash);
     await waitFor(() => page.evaluate(() => document.querySelector('#deck').classList.contains('on') && !window.__wtg.cur), { what: 'deck' });
     assert.strictEqual(await page.evaluate(() => document.body.classList.contains('offer')), !min);
     const tag = label.replace(/[ ,]+/g, '-');
-    await strip(`${tag}-to-f2f`, await check(page, `${label}: slides -> F2F`, press(page)));
+    await strip(`${tag}-to-f2f`, await check(page, `${label}: slides -> F2F`, press(page), hole));
     await sleep(300);
-    await strip(`${tag}-to-deck`, await check(page, `${label}: F2F -> slides`, press(page)));
+    await strip(`${tag}-to-deck`, await check(page, `${label}: F2F -> slides`, press(page), hole));
     await ctx.close();
   });
 }

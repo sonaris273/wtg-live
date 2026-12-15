@@ -107,7 +107,14 @@ button{font:inherit;color:inherit}
   background:radial-gradient(ellipse at 50% 46%,rgba(46,20,78,.86) 0,rgba(22,10,44,.93) 46%,rgba(8,4,20,.97) 100%)}
 #rim{position:fixed;inset:0;z-index:25;pointer-events:none;visibility:hidden;
   background:radial-gradient(circle at var(--ox,50%) var(--oy,50%),#fff6cf 0,#ffd36b 22%,#ff9a3c 45%,#fc7465 70%,#c24a7a 100%)}
-.dest{z-index:30!important;visibility:visible!important}
+.dest{visibility:visible!important}
+.dest.masked,.dest.calm{z-index:30!important}
+/* Hole in the cover (Safari, see logo-transition.ts): the old view lies above the next one and, like the veil,
+   gets a pin-shaped hole: the pin layer excluded from a full layer. */
+.above{z-index:2!important}
+.holed{-webkit-mask-image:var(--pinmask),linear-gradient(#000,#000);mask-image:var(--pinmask),linear-gradient(#000,#000);
+  -webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;-webkit-mask-composite:xor;mask-composite:exclude}
+#rim.ring{-webkit-mask-image:var(--pinmask),var(--pinmask);mask-image:var(--pinmask),var(--pinmask);-webkit-mask-composite:xor;mask-composite:exclude}
 .masked,#rim{-webkit-mask-image:var(--pinmask);mask-image:var(--pinmask);-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;
   -webkit-mask-size:0 0;mask-size:0 0}
 #fx{position:fixed;inset:0;z-index:40;pointer-events:none;visibility:hidden;overflow:hidden}
