@@ -225,7 +225,8 @@ estimate is held for 2 s (as after a pause), and when the hold ends, if the esti
 the held value without loss, the estimator restarts once from the held value. With the fix, 15 runs of
 scenario 1 under the same extra load: the allocation never starved; the start-up restart happened in 10 of
 15 runs, and afterwards the estimate rose to 1.0-1.1 Mbit/s within a second (none fell again). Result on the
-final commit: see "Full suite" at the end of M5.
+final commit (32b3e66): scenario 1 alone 20 times, 20 passed, the allocation never starved, start-up dip
+210-322 kbit/s in every run, restart in 10 of 20; and scenario 1 passed in all 5 full-suite runs below.
 
 Deviations 14–17 in `docs/SPEC.md` (frame-level forwarding kept; temporal dropping only as instant
 reaction; lowest layer always on; scenario 7 does not cause an ICE restart in Chromium).
@@ -307,7 +308,10 @@ Done and verified, each with its measurement:
   and filtered microphone side by side). Result (one run, 3 calls each): mouth to ear p50 off 73/78/80 ms,
   on 77/84/90 ms, **added 6 ms** (median of calls; target < 30); filter path alone **10.0 ms** in every
   click of every call (0.0-0.2 ms spread); **noise floor -33.2 dB** (median; per call -26.7 to -44.4 dB);
-  every click still heard. Unit tests in `crates/dsp`: steady noise -25 dB after adaptation, a click passes
+  every click still heard. In the 5 full-suite runs below: added mouth to ear -14 to +17 ms (median of 3
+  calls each; single calls move by up to ~40 ms, which is why calls are repeated), filter path alone 10.0 or
+  20.0 ms per call (one 10 ms frame queued more in some calls; 11.3 ms in one), noise floor -28.3 to
+  -43.4 dB; the test passed 5 of 5. Unit tests in `crates/dsp`: steady noise -25 dB after adaptation, a click passes
   10.1 ms later. Buffering: none beyond RNNoise's frame (Chromium's frames are 480 samples). With the
   AudioWorklet design of the spec the same measurement gave 28-58 ms (19.3 ms of re-blocking and RNNoise
   plus 9-35 ms of the second WebAudio hop), so that design was dropped. Firefox and Safari: toggle hidden
@@ -331,5 +335,23 @@ Done and verified, each with its measurement:
   test failed in three ways that led to the final design: an estimate that stayed flat while padded (the
   estimator is now restarted at the start of a try), leaving HD at 3 Mbit/s although ~1.1 Mbit/s was sent
   (now 2 Mbit/s), and a shared test camera. Not tested: a real camera, a real uplink below 3 Mbit/s.
+
+  **The HD test is not reliable on this machine: it failed in 3 of the 5 full-suite runs below.** Twice
+  the frame rate at 1080p was under the test's 15 fps bar (guest received 11.0 and 14.0 fps; host sent the
+  top layer at 13 and 4 fps in the sample), once HD had switched off again before the measurement
+  (1280x720 at 10.8 fps both ways). In the passing runs and the single run above: 16.4-18.6 fps at 1080p
+  against ~20 fps (the test camera's maximum) at 720p. Two browsers each encoding and decoding 1080p on
+  4 CPUs is the likely cost; not verified on real hardware. Owner decision: keep HD automatic, make it an
+  opt-in in the green room (spec 9.4's wording), or add a rule that leaves HD when the top layer's frame
+  rate drops (not built).
+
+Full suite, 5 runs in a row on 32b3e66 (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test`):
+25/26, 26/26, 25/26, 26/26, 25/26. Every failure was the new HD test, verbatim
+`AssertionError [ERR_ASSERTION]: both receive 1080p video` (runs 1, 3, 5; details above). Scenario 1 passed
+5 of 5. Scenario 9 concealment at 10 % loss 0-0.43 %, at 20 % 0-1.49 %. Scenario 10: full layer 4.0-6.0 s
+after the release (stretch goal of 5 s met in 3 of 5). Scenario 12 loopback: glass to glass p50 51-66 ms,
+mouth to ear p50 78-100 ms (before: 47-51 and 79-81 ms in one run; HD does not engage in its 1280x720
+windows and the noise filter is off, so the spread is the run-to-run spread seen in the noise test). No
+`[peer]` or `[ns]` warning in any run.
 
 VP9/AV1, M6 and H.264 left out as agreed.
