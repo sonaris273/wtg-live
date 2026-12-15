@@ -254,6 +254,8 @@ test('offer price: late joiner, guest reload and presenter reload keep it; the p
   await waitFor(async () => (await priceOn(late.page)).offer === next.offer, { what: 'live after host reload' });
 });
 
+/** Waits until a minimise / restore of the panel has settled (it cross-fades where the browser can). */
+const settled = (page, open) => waitFor(() => page.evaluate(o => document.body.classList.contains('offer') === o && !document.body.classList.contains('relayout'), open), { what: open ? 'panel restored' : 'panel minimised' });
 const rect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, vis: getComputedStyle(e).display !== 'none' && !e.hidden }; }, sel);
 
 test('offer panel: minimise and restore change the stage; remembered; F2F and call rail make room', async () => {
@@ -269,25 +271,73 @@ test('offer panel: minimise and restore change the stage; remembered; F2F and ca
   const ctl = await rect(host.page, '#ctl');
   assert.ok(Math.abs((ctl.l + ctl.r) / 2 - (panel.r + 1440) / 2) < 2, 'control bar centred under the stage');
 
+  const figures = await host.page.evaluate(() => ({ total: document.querySelector('#offer .o-off span').textContent, monthly: document.querySelector('#offer .o-m b').textContent }));
   await host.page.click('#offer .o-min');
+  await settled(host.page, false);
   const chip = await rect(host.page, '#offer-chip');
   stage = await rect(host.page, '#stage');
   panel = await rect(host.page, '#offer');
   console.log(`  minimised: chip ${chip.w.toFixed(0)}x${chip.h.toFixed(0)} at (${chip.l.toFixed(0)}, ${chip.t.toFixed(0)}), stage ${stage.w.toFixed(0)}x${stage.h.toFixed(0)}`);
   assert.strictEqual(panel.vis, false);
   assert.ok(chip.vis && chip.l < 40 && chip.b > 900 - 40, 'chip at the bottom left');
+  assert.ok(chip.w <= 190 && chip.h <= 56, `chip stays small (${chip.w.toFixed(0)}x${chip.h.toFixed(0)})`);
   assert.ok(Math.abs(stage.w - 1440) < 1, 'stage full width again');
-  assert.match(await C.text(host.page, '#offer-chip'), /^\d+ €\/Monat$/);
-  // The chip and the control bar do not overlap (bar shown by moving the mouse).
-  await host.page.mouse.move(700, 400); await host.page.mouse.move(720, 410);
-  await sleep(500);
-  const bar = await rect(host.page, '#ctl');
-  assert.ok(chip.r < bar.l || chip.t > bar.b || chip.b < bar.t, 'chip does not overlap the control bar');
+  // Two lines: the offer total on top, the monthly rate below, the same figures as in the panel.
+  const lines = await host.page.evaluate(() => {
+    const b = document.querySelector('#offer-chip .c-t b'), m = document.querySelector('#offer-chip .c-t span');
+    return { total: b.textContent, monthly: m.textContent, totalBottom: b.getBoundingClientRect().bottom, monthlyTop: m.getBoundingClientRect().top };
+  });
+  assert.match(lines.total, /^[\d.]+,\d\d €$/);
+  assert.match(lines.monthly, /^\d+ €\/Monat$/);
+  assert.deepStrictEqual([lines.total, lines.monthly], [figures.total, figures.monthly], 'chip shows the panel\'s total and monthly rate');
+  assert.ok(lines.totalBottom <= lines.monthlyTop + 1, 'total above the monthly rate');
+  await host.page.screenshot({ path: path.join(OUT, 'chip-1440x900.png') });
+  // The chip and the control bar do not overlap (bar shown by moving the mouse), the bar stays one row,
+  // at the wide window and at smaller ones (where it would touch the bar it turns compact, else it moves up).
+  for (const vp of [{ width: 1440, height: 900 }, { width: 960, height: 600 }, { width: 860, height: 600 }, { width: 800, height: 450 }]) {
+    await host.page.setViewportSize(vp);
+    await sleep(300);
+    await host.page.mouse.move(vp.width / 2 - 20, vp.height / 2); await host.page.mouse.move(vp.width / 2, vp.height / 2 + 10);
+    await sleep(500);
+    const [c, bar] = [await rect(host.page, '#offer-chip'), await rect(host.page, '#ctl')];
+    const oneRow = await host.page.evaluate(() => { const t = [...document.querySelectorAll('#ctl > *')].filter(e => e.getClientRects().length).map(e => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2)); return Math.max(...t) - Math.min(...t) <= 4; });
+    console.log(`  ${vp.width}x${vp.height}: chip ${c.l.toFixed(0)}-${c.r.toFixed(0)} x ${c.t.toFixed(0)}-${c.b.toFixed(0)}, bar ${bar.l.toFixed(0)}-${bar.r.toFixed(0)} x ${bar.t.toFixed(0)}-${bar.b.toFixed(0)}`);
+    assert.ok(c.r < bar.l || c.t > bar.b || c.b < bar.t, `chip does not overlap the control bar at ${vp.width}x${vp.height}`);
+    assert.ok(c.b <= vp.height && c.l >= 0, `chip inside the window at ${vp.width}x${vp.height}`);
+    assert.ok(oneRow, `control bar in one row at ${vp.width}x${vp.height}`);
+    await host.page.screenshot({ path: path.join(OUT, `chip-${vp.width}x${vp.height}.png`) });
+  }
+  // On the price slide the chip covers neither the explanation rows nor the price card, with 4 and 5 rows.
+  // (At 800x450 the stage fills the window and the compact chip lies on the start of the slide's footer
+  // line, which the control bar covers there anyway; documented in docs/STATUS.md.)
+  await host.page.evaluate(() => { location.hash = '#folie-16'; });
+  await waitFor(async () => { const s = await C.state(host.page); return s.i === 15 && !s.busy; }, { what: 'slide 16' });
+  for (const age of ['', '18']) {
+    await host.page.evaluate(a => { const e = document.querySelector('#o-age'); e.value = a; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, age);
+    for (const vp of [{ width: 1440, height: 900 }, { width: 960, height: 600 }, { width: 860, height: 600 }, { width: 800, height: 450 }]) {
+      await host.page.setViewportSize(vp);
+      await sleep(700);
+      const r = await host.page.evaluate(() => {
+        const box = e => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+        const c = box(document.querySelector('#offer-chip'));
+        const parts = [...document.querySelectorAll('.pslide .pw-row:not([hidden]), .pslide .ps-card')];
+        return { rows: document.querySelectorAll('.pslide .pw-row:not([hidden])').length, hit: parts.filter(e => { const b = box(e); return b.l < c.r && b.r > c.l && b.t < c.b && b.b > c.t; }).map(e => e.className) };
+      });
+      assert.strictEqual(r.rows, age ? 5 : 4, `rows on slide 16 at ${vp.width}x${vp.height}`);
+      assert.deepStrictEqual(r.hit, [], `chip covers no row and not the card on slide 16 at ${vp.width}x${vp.height} with ${r.rows} rows`);
+    }
+    await host.page.screenshot({ path: path.join(OUT, `chip-price-800x450-${age ? 5 : 4}rows.png`) });
+  }
+  await host.page.evaluate(() => { const e = document.querySelector('#o-age'); e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); });
+  await host.page.setViewportSize({ width: 1440, height: 900 });
+  await host.page.evaluate(() => { location.hash = '#folie-5'; });
+  await waitFor(async () => { const s = await C.state(host.page); return s.i === 4 && !s.busy; }, { what: 'back to slide 5' });
 
   await host.page.reload();
   await waitFor(() => host.page.evaluate(() => document.querySelector('#deck').classList.contains('on')), { what: 'deck after reload' });
   assert.strictEqual((await rect(host.page, '#offer')).vis, false, 'minimised state remembered');
   await host.page.click('#offer-chip');
+  await settled(host.page, true);
   stage = await rect(host.page, '#stage'); panel = await rect(host.page, '#offer');
   assert.ok(panel.vis && Math.abs(stage.w - (1440 - panel.w)) < 2, 'restored with one click');
 

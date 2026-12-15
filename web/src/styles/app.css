@@ -429,16 +429,40 @@ body.offer #overlay{left:calc(var(--offer) + 16px)}
 .o-q input[type=range]::-moz-range-track{height:6px;border-radius:9px;background:linear-gradient(90deg,#ff9a3c 0,#ff9a3c var(--p),rgba(255,255,255,.16) var(--p))}
 .o-q input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:18px;height:18px;margin-top:-6px;border-radius:50%;background:#1b1032;border:2.5px solid #ff9a3c}
 .o-q input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#1b1032;border:2.5px solid #ff9a3c}
-.o-q input[type=range]:focus-visible{outline:2px solid var(--sun);outline-offset:2px;border-radius:9px}
-.o-ends{display:flex;justify-content:space-between;gap:6px;color:rgba(255,255,255,.5);font-size:10.5px}
+/* The focus ring hugs the slider and the end labels sit clear of it. */
+.o-q input[type=range]:focus-visible{outline:2px solid var(--sun);outline-offset:0;border-radius:9px}
+.o-ends{display:flex;justify-content:space-between;gap:6px;margin-top:4px;color:rgba(255,255,255,.5);font-size:10.5px}
 .o-reset{margin-top:4px;padding:6px 0;border:0;background:none;color:var(--sun);font:inherit;font-weight:700;cursor:pointer}
 .o-reset:hover{text-decoration:underline}
-#offer-chip{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;align-items:center;gap:6px;height:40px;padding:0 10px 0 14px;border-radius:999px;
+#offer-chip{position:fixed;left:16px;bottom:16px;z-index:50;display:flex;align-items:center;gap:8px;padding:5px 10px 5px 14px;border-radius:14px;
   background:rgba(27,16,50,.92);box-shadow:0 0 0 1.5px rgba(255,211,92,.5),0 10px 30px rgba(0,0,0,.4);font-weight:800;font-size:14px;
   font-variant-numeric:tabular-nums}
 #offer-chip:hover{background:#2a1846}
+/* Two lines: the offer total on top, the monthly rate below. */
+#offer-chip .c-t{display:grid;text-align:left;line-height:1.2}
+#offer-chip .c-t b{font-size:15px;font-weight:800}
+#offer-chip .c-t span{font-size:12px;font-weight:700;color:rgba(255,255,255,.72)}
+/* While the panel is minimised or restored the Face to Face headline does not glide on its own. */
+body.relayout .say{transition:none}
+/* Minimise / restore as one motion (view transitions, where the browser has them): the panel slides out
+   or in at the left, the stage and the Face to Face scene move into their new boxes, no double image. */
+body.relayout #stage{view-transition-name:wtg-stage}
+body.relayout #f2f.on{view-transition-name:wtg-f2f}
+body.relayout #offer{view-transition-name:wtg-offer}
+body.relayout #offer-chip{view-transition-name:wtg-chip}
+::view-transition-group(*){animation-duration:.34s;animation-timing-function:cubic-bezier(.2,.7,.2,1)}
+::view-transition-old(wtg-f2f){display:none}
+::view-transition-new(wtg-f2f){animation:none;width:100%;height:100%;object-fit:cover}
+::view-transition-old(wtg-offer){animation:.34s cubic-bezier(.2,.7,.2,1) both wtg-out-left}
+::view-transition-new(wtg-offer){animation:.34s cubic-bezier(.2,.7,.2,1) both wtg-in-left}
+@keyframes wtg-out-left{to{transform:translateX(-100%)}}
+@keyframes wtg-in-left{from{transform:translateX(-100%)}}
 #offer-chip:focus-visible,.o-min:focus-visible,.o-reset:focus-visible{outline:2px solid var(--sun);outline-offset:2px}
-@media (max-width:900px){#offer-chip{bottom:80px}}
+#offer-chip.lift{bottom:80px}
+#offer-chip.compact{left:6px;bottom:22px;gap:5px;padding:4px 7px 4px 9px}
+#offer-chip.compact .c-t b{font-size:14px}
+#offer-chip.compact .c-t span{font-size:11px}
+#offer-chip.compact svg{width:15px;height:15px}
 
 /* The live price slide (1920x1080 design, scaled with the stage) */
 .slide.price{--u:calc(100cqw / 1920)}

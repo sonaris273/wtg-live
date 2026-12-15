@@ -8,7 +8,7 @@ ist ausgedacht. Bitte prüft beides und tragt eure Regel ein (Anleitung unten).
 
 - **Angebots-Leiste (nur Präsentator):** Links neben den Folien sieht nur der Verkäufer eine schmale Leiste
   mit „Alter (Jahre)“ und den vier Reglern (Arbeitserfahrung, Abschluss / Ausbildung, Kompetenzlevel,
-  Englischlevel, je 1–10). Sie lässt sich klein machen (unten links bleibt ein Knopf mit dem Monatspreis).
+  Englischlevel, je 1–10). Sie lässt sich klein machen (unten links bleibt ein Knopf mit dem Angebotspreis und darunter der Monatsrate).
   Die Regler und das Eingabefeld gibt es nur auf der Seite des Verkäufers. Beim Start eines neuen Calls
   wird die Leiste **nicht** zurückgesetzt (Entscheidung des Auftraggebers); dafür gibt es „Zurücksetzen“.
 - **Preisfolie (anfangs Folie 16 „Individuelle Kalkulation“, alle sehen sie; im Admin-Bereich verschiebbar, die Folie mit `kind: 'price'`):** Die Karte „Dein Preis“ wie auf

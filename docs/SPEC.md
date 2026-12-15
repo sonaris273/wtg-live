@@ -995,6 +995,21 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     with other rounding is not rejected. The controls still exist only on the presenter's page; the
     panel's eyebrow now says "Nur du siehst die Regler". The panel is not reset when a new call starts (the
     owner's decision).
+    **Owner's findings on the panel (follow-up):** (a) The Face to Face ↔ slides logo transition now runs
+    in the area right of the open panel: the flight, the glow, the veil and the rim are centred there and
+    the pin-shaped hole is computed relative to the destination's own box (before, the flight was centred
+    on the window and the hole of Face to Face, which starts right of the panel, sat beside the pin: the
+    owner's "two logos"). (b) The prototype fades Face to Face's small corner logo only after the big pin
+    has appeared, so for a moment two logos show; it now fades out over the pin's drop, so exactly one logo
+    is visible at every moment. Consequence for visual parity: in the three F2F→slides key frames the
+    corner logo is hidden in both screenshots (`noCornerLogo` in `e2e/visual.test.cjs`); everything else in
+    those frames, and every other frame, is still compared. A black stage frame was not reproduced in
+    Chromium (seeked frames and a real-time screencast, panel open and minimised, slide 1, the price slide,
+    a video slide, host and guest in a call); `e2e/transition.test.cjs` guards it. (c) The chip shows the
+    offer total above the monthly rate; where it would touch the control bar it first turns compact in the
+    corner and only then moves above the bar. (d) Minimise and restore use a view transition (the panel
+    slides, the stage or Face to Face grows or shrinks as one picture) where the browser has it; elsewhere,
+    with reduced motion or during a logo transition the layout changes at once.
 27. **Admin area: the presentation can be changed for good at `/admin`** (owner's request; extends 13).
     The slides are server data now: the built-in 19 slides stay in the web bundle as the default and the
     fallback; every save in `deck_dir` (default `data/deck`, env `WTG_DECK_DIR`) is a new version

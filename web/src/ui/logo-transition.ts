@@ -38,7 +38,7 @@ function seedSparks(x: number, y: number, unit: number, vh: number): void {
   });
 }
 function drawSparks(tau: number): void {
-  const dpr = canvas.width / innerWidth;
+  const dpr = canvas.width / areaW;
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   if (tau <= 0) return;
@@ -70,9 +70,30 @@ function setMask(e: HTMLElement, x: number, y: number, w: number, h: number): vo
 }
 const op = (v: number | string) => String(v);
 
+/**
+ * The area the transition plays in: the window right of the seller's offer panel (deviation 26), so the
+ * pin lands in the middle of the stage and its hole lines up with it. Without the panel (guests, panel
+ * minimised) this is the whole window, as in the prototype.
+ */
+let areaW = innerWidth;
+function area(): { x: number; w: number } {
+  const panel = document.body.classList.contains('offer') ? document.getElementById('offer') : null;
+  const x = panel ? Math.max(0, Math.round(panel.getBoundingClientRect().right)) : 0;
+  return { x, w: Math.max(1, innerWidth - x) };
+}
+/** Where an element's own box starts relative to the transition area (masks are positioned in that box). */
+function boxOffset(e: HTMLElement, ax: number): { x: number; y: number } {
+  const r = e.getBoundingClientRect();
+  return { x: ax - r.left, y: -r.top };
+}
+
 export function logoTransition(origin: HTMLElement | null, dest: HTMLElement, withWord: boolean, onDone?: () => void): void {
   document.body.classList.add('morph');
-  const vw = innerWidth, vh = innerHeight;
+  const A = area();
+  const vw = A.w, vh = innerHeight;
+  areaW = vw;
+  // The effects and the rim live in the area; the destination's mask is shifted into its own box.
+  fx.style.left = PX(A.x); rim.style.left = PX(A.x); veil.style.left = PX(A.x);
   const u = Math.min(vh * .42 / 842, vw * (withWord ? .84 : .5) / (withWord ? 1503 : 612));
   const lw = 1503 * u, lh = 842 * u;
   const lx = (vw - lw) / 2, ly = (vh - lh) / 2 - vh * .015;
@@ -103,14 +124,19 @@ export function logoTransition(origin: HTMLElement | null, dest: HTMLElement, wi
   rim.style.setProperty('--ox', PX(O.x)); rim.style.setProperty('--oy', PX(O.y));
   veil.style.visibility = 'visible'; fx.style.visibility = 'visible';
   dest.classList.add('masked');
-  setMask(dest, O.x, O.y, 0, 0);
+  const off = boxOffset(dest, A.x);
+  setMask(dest, O.x + off.x, O.y + off.y, 0, 0);
   setMask(rim, O.x, O.y, 0, 0);
   let liveSet = false;
+  // Leaving Face to Face: its small corner logo goes before the big pin comes, so there is one logo at a time.
+  const mini = origin === f2f ? $<HTMLElement>('.mini', f2f) : null;
+  if (mini) mini.style.transition = 'none';
 
   const render = (t: number) => {
     // 1 · old content steps back, the veil comes
     if (originInner) originInner.style.transform = `scale(${1 - .05 * E.outC(seg(t, 0, .9))})`;
     veil.style.opacity = E.outC(seg(t, 0, .55)).toFixed(3);
+    if (mini) mini.style.opacity = (1 - seg(t, 0, TM.drop)).toFixed(3);
 
     // 2 · pin drops, lands, bounces
     const dx = withWord ? lerp(dx0, 0, E.ioC(seg(t, TM.wA, TM.wB))) : dx0;
@@ -199,7 +225,7 @@ export function logoTransition(origin: HTMLElement | null, dest: HTMLElement, wi
     if (zp > 0) {
       dest.classList.add('dest');
       const w = 612 * u * s, h = 842 * u * s;
-      setMask(dest, O.x - 306 * u * s, O.y - 306.5 * u * s, w, h);
+      setMask(dest, O.x + off.x - 306 * u * s, O.y + off.y - 306.5 * u * s, w, h);
       const rs = s * 1.028;
       setMask(rim, O.x - 306 * u * rs, O.y - 306.5 * u * rs, 612 * u * rs, 842 * u * rs);
       rim.style.visibility = 'visible';
@@ -216,12 +242,13 @@ export function logoTransition(origin: HTMLElement | null, dest: HTMLElement, wi
 
   const done = () => {
     if (origin) { origin.classList.remove('on'); if (originInner) originInner.style.transform = ''; }
+    if (mini) { f2f.classList.remove('live'); mini.style.opacity = ''; mini.style.transition = ''; }
     dest.classList.add('on');
     dest.classList.remove('dest', 'masked');
     const st = dest.style as MaskStyle;
     st.opacity = ''; st.webkitMaskSize = ''; st.maskSize = ''; st.webkitMaskPosition = ''; st.maskPosition = '';
     destInner.style.transform = '';
-    veil.style.cssText = ''; rim.style.cssText = ''; fx.style.visibility = 'hidden';
+    veil.style.cssText = ''; rim.style.cssText = ''; fx.style.visibility = 'hidden'; fx.style.left = '';
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (dest === f2f) f2f.classList.add('live');
     document.body.classList.remove('morph');
@@ -229,7 +256,7 @@ export function logoTransition(origin: HTMLElement | null, dest: HTMLElement, wi
   };
 
   if (RM.matches) { // calm variant
-    veil.style.visibility = 'hidden'; fx.style.visibility = 'hidden';
+    veil.style.visibility = 'hidden'; fx.style.visibility = 'hidden'; fx.style.left = ''; rim.style.left = ''; veil.style.left = '';
     dest.classList.remove('masked');
     dest.classList.add('on', 'dest');
     run(.45, t => { dest.style.opacity = (t / .45).toFixed(3); }, done);

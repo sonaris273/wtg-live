@@ -520,8 +520,8 @@ Done and verified:
     it or overflows, label/level/amount do not collide; guest 1920x1080 and 800x450, host 1440x900 and
     960x600 with the panel.
 
-Known and left: at 800x450 on the presenter's own page with the panel minimised, the chip (moved up by the
-narrow-window rule) covers part of the "Alter" row; guests never have the chip.
+Known and left at the time: at 800x450 the chip covered part of the "Alter" row; fixed in "Owner's
+findings on the panel" below.
 
 Full suite, 2 runs in a row on 3f0eac8 (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test`,
 32 tests): **32/32, 32/32**, no failures. Price to the guest: figures after 4-6 ms, numbers settled after
@@ -599,3 +599,52 @@ Also `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings
 
 Open: video upload (not offered, the UI says so); pruning old versions and unused media (nothing is
 deleted automatically).
+
+## Owner's findings on the panel: F2F ↔ slides transition, chip with total (2026-12-15)
+
+Owner: switching Face to Face → slides shows a black moment; slides → Face to Face shows two logos
+(probably only with the panel open). Chip: show the offer total above the monthly rate. Details and the
+parity consequence: `docs/SPEC.md` deviation 26, "Owner's findings on the panel".
+
+Done and verified:
+- Cause of the two logos, reproduced frame by frame (seeked timeline, 1440x900, panel open): the flight was
+  centred on the window (pin at x 720) while the stage area is right of the panel (centre 860), and Face to
+  Face's pin-shaped hole was offset by the panel width, so a hole and the pin showed side by side. With the
+  panel minimised the prototype itself shows the corner logo together with the dropping pin for a moment.
+  Fixed: the transition runs in the area right of the panel, the masks are relative to each element's
+  box, the corner logo fades out over the pin's drop.
+- `e2e/transition.test.cjs` (new, 4 tests: panel open on slide 1, panel minimised, panel open on the price
+  slide, the guest in a call): samples every 0.04 s through both directions (79 frames to Face to Face,
+  62 to the slides); asserts that the pin and the destination's hole coincide (centres within 4 px, size
+  within 4 %), the pin and Face to Face's corner logo are never both visible, the unscaled lockup is
+  centred in the area within 3 px, every 5th frame and the end frame are not a near-uniform black stage
+  (mean < 14 and SD < 6 fails). Against the old code it failed with "panel open: slides -> F2F at 0.12 s:
+  logo centred next to the panel (720 vs 860)". `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global
+  node --experimental-strip-types --no-warnings --test --test-concurrency=1 transition.test.cjs`:
+  4/4, three runs in a row.
+- `e2e/visual.test.cjs` 3/3 (parity with the panel minimised; the corner logo is hidden in the three
+  F2F→slides key frames, see the deviation). Once during the work slide-11 failed with "1.100 % differ,
+  max delta 200" and passed at 0.000 % on the rerun: a flake, not changed.
+- Chip: total ("932,33 €") above the monthly rate ("83 €/Monat"), the panel's figures; 114x42 px. No
+  overlap with the control bar and the bar stays one row at 1440x900, 960x600, 860x600 and 800x450
+  (800x450: compact chip 94x38 in the corner). On the price slide with 4 and 5 rows the chip covers no
+  row and not the card at those sizes. `e2e/offer.test.cjs` 5/5.
+- Minimise/restore in Face to Face: view transition (panel slides, the scene grows/shrinks as one
+  picture; before: a one-frame snap, then the headline glided 0.9 s); screencast strips looked at.
+- Slider focus ring no longer touches the end labels.
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`,
+  `cd web && npm run build` (JS before call 68.4 kB gz of 120, WASM 111.9 of 150), `npm test` 5/5.
+- Strips and screenshots, looked at: `/tmp/claude-0/s/088984215908/scratchpad/f2f-fix/`
+  (`strip-before-*`, `strip-after-*`, `test-strips/`, `tog3-*`, `chip/`, `chip-price/`).
+
+Not reproduced, not verified: the black moment. Chromium showed none in seeked frames, a real-time
+screencast, rAF timing (every 17 ms, no long tasks), with and without a call, panel open and minimised,
+slides 1, 11 (video) and 16, host and guest; a 25 fps Playwright video showed a single-frame jump that the
+screencast does not show (a recording artefact). In a call the guest's slide shrank at the end of the
+flight when the camera rail came back: a jump, not black (removed by the next feature). Safari/macOS may
+behave differently; not testable here.
+
+Where the chip still lies on slide content: at 1440x900 it overlaps the stage's bottom 13 px, at
+960x600 the bottom-left 28 px (empty on the tested slides); at 800x450 the stage fills the window and the
+compact chip lies on the start of slide 16's footer line ("Einmalig · Kein Abo · Alles drin"), which the
+control bar covers there anyway.

@@ -64,7 +64,8 @@ Regler, ändern sich die Zahlen dort live, auch beim Gast. Was du links einstell
 der Preisfolie als Erklärung seines Preises: unter „So setzt sich dein Preis zusammen“ steht jede Stufe mit
 ihrem Betrag, und das Alter, wenn du eins eingetragen hast.
 
-- Mit dem Pfeil oben rechts machst du die Leiste klein. Unten links bleibt ein Knopf mit dem Monatspreis;
+- Mit dem Pfeil oben rechts machst du die Leiste klein. Unten links bleibt ein kleiner Knopf: oben der Gesamtpreis
+  des Angebots, darunter die Monatsrate;
   ein Klick holt die Leiste zurück. Die Folien werden dabei wieder groß.
 - Deine Einstellungen bleiben auch nach dem Neuladen und bei einem neuen Call erhalten. „Zurücksetzen“
   stellt alles auf 5 zurück – am besten vor jedem neuen Kunden.

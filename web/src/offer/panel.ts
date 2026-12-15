@@ -60,7 +60,7 @@ export function initOfferPanel(): void {
     </div>
   </aside>`);
   const chip = mk(`<button type="button" id="offer-chip" data-v2 title="${esc(o.restore)}" aria-label="${esc(o.restore)}">` +
-    `<span></span>${OPEN_ICON}</button>`);
+    `<span class="c-t"><b></b><span></span></span>${OPEN_ICON}</button>`);
   document.getElementById('app')?.append(panel, chip);
 
   const ageEl = $<HTMLInputElement>('#o-age', panel);
@@ -82,12 +82,54 @@ export function initOfferPanel(): void {
     el.addEventListener('touchend', e => e.stopPropagation(), { passive: true });
   }
 
+  /**
+   * The chip sits at the bottom left, in the letterbox where there is one; only when it would run into the
+   * control bar (narrow windows, a wider bar in a call) does it move up above the bar.
+   */
+  const ctl = document.getElementById('ctl');
+  function placeChip(): void {
+    if (chip.hidden || !ctl) return;
+    // Bottom left beside the control bar; if it would touch the bar, first a compact chip in the corner,
+    // and only if that still touches it, above the bar (it then lies on the slide area).
+    chip.classList.remove('lift', 'compact');
+    const b = ctl.getBoundingClientRect();
+    const hits = (): boolean => { const a = chip.getBoundingClientRect(); return b.width > 0 && a.right + 8 > b.left && a.left < b.right + 8; };
+    if (hits()) chip.classList.add('compact');
+    if (hits()) { chip.classList.remove('compact'); chip.classList.add('lift'); }
+  }
+  addEventListener('resize', placeChip);
+  if (ctl && 'ResizeObserver' in window) new ResizeObserver(placeChip).observe(ctl);
+
   function layout(): void {
     document.body.classList.toggle('offer', !minimised);
     panel.hidden = minimised;
     chip.hidden = !minimised;
+    placeChip();
     // The stage size depends on it: let the call re-measure its tiles.
     dispatchEvent(new Event('resize'));
+  }
+  /**
+   * Minimise or restore as one calm motion: where the browser has view transitions the old and the new
+   * layout cross-fade (the stage, Face to Face and the panel move together instead of snapping, and the
+   * Face to Face headline does not glide on its own afterwards); elsewhere, during a logo transition or
+   * with reduced motion, the layout changes at once. `body.relayout` is set until it has settled.
+   */
+  function setMinimised(min: boolean): void {
+    minimised = min;
+    store.set(KEY_MIN, min);
+    const d = document as Document & { startViewTransition?: (cb: () => void) => { finished: Promise<void> } };
+    const body = document.body;
+    if (!d.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches || body.classList.contains('morph')) {
+      layout();
+      return;
+    }
+    body.classList.add('relayout');
+    const done = () => body.classList.remove('relayout');
+    try {
+      d.startViewTransition(layout).finished.then(done, done);
+    } catch {
+      layout(); done();
+    }
   }
 
   function show(p: PriceFigures): void {
@@ -95,7 +137,8 @@ export function initOfferPanel(): void {
     $('.o-m b', panel).textContent = o.perMonthShort(p.monthly);
     $('.o-off span', panel).textContent = euros(p.offer);
     $('.o-off em', panel).textContent = o.savePct(decimal(s.pct));
-    $('span', chip).textContent = o.perMonthShort(p.monthly);
+    $('.c-t b', chip).textContent = euros(p.offer);
+    $('.c-t span', chip).textContent = o.perMonthShort(p.monthly);
   }
 
   function apply(fromUser: boolean): void {
@@ -133,8 +176,8 @@ export function initOfferPanel(): void {
     });
   }
   $('.o-reset', panel).addEventListener('click', e => { input = defaultInput(); ageEl.value = ''; apply(true); (e.currentTarget as HTMLElement).blur(); });
-  $('.o-min', panel).addEventListener('click', () => { minimised = true; store.set(KEY_MIN, true); layout(); });
-  chip.addEventListener('click', () => { minimised = false; store.set(KEY_MIN, false); layout(); });
+  $('.o-min', panel).addEventListener('click', () => setMinimised(true));
+  chip.addEventListener('click', () => setMinimised(false));
 
   layout();
   apply(false);

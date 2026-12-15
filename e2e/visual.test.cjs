@@ -39,13 +39,19 @@ async function still(page) {
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
 }
-async function shot(page, { ui = false } = {}) {
+async function shot(page, { ui = false, noCornerLogo = false } = {}) {
   // A synthetic mousemove on load can show the control bar at random; normalise unless wanted.
   if (!ui) await page.evaluate(() => { document.body.classList.remove('ui'); document.body.classList.remove('idle'); });
   // Elements added in v2 on purpose (marked data-v2) are not part of the parity comparison.
   await page.evaluate(() => document.querySelectorAll('[data-v2]').forEach(e => { e.style.display = 'none'; }));
+  // Leaving Face to Face, v2 fades the scene's small corner logo out before the big pin drops, so only one
+  // logo is ever visible (SPEC deviation 26, owner's finding); the prototype lets it dim under the veil.
+  // In those key frames that one element is left out of both shots; everything else is compared.
+  if (noCornerLogo) await page.evaluate(() => { const m = document.querySelector('#f2f .mini'); if (m) m.style.visibility = 'hidden'; });
   await still(page);
-  return page.screenshot();
+  const png = await page.screenshot();
+  if (noCornerLogo) await page.evaluate(() => { const m = document.querySelector('#f2f .mini'); if (m) m.style.visibility = ''; });
+  return png;
 }
 
 async function both(fn) {
@@ -86,7 +92,7 @@ test('boot logo transition key frames match the prototype', { timeout: 240000 },
     const imgs = [];
     for (const p of pages) {
       await p.evaluate(t => { if (!window.__wtg.cur) document.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true })); window.__wtg.seek(t); }, t);
-      imgs.push(await shot(p));
+      imgs.push(await shot(p, { noCornerLogo: true }));
     }
     await check('to-deck-' + t, imgs[0], imgs[1]);
   }
