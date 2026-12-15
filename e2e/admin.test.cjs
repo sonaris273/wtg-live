@@ -514,11 +514,11 @@ test('video spot (deviation 28): move, resize, "Automatisch", the tight switch; 
   const s = await server();
   const p = await person('admin', WIDE);
   await login(p.page, s);
-  const I = 4; // slide 5 of the built-in deck: spot (1640, 250, 360), not tight (web/src/ui/spots.ts)
+  const I = 4; // slide 5 of the built-in deck: spot (1670, 250, 360), not tight (web/src/ui/spots.ts)
   await select(p.page, I);
   await p.page.waitForSelector('.ad-spot .ad-sc');
   let st = await ad(p.page);
-  assert.deepStrictEqual(st.spots[I], { x: 1640, y: 250, d: 360 }, 'the built-in spot is shown');
+  assert.deepStrictEqual(st.spots[I], { x: 1670, y: 250, d: 360 }, 'the built-in spot is shown');
   const k = async () => 1920 / (await p.page.locator('.ad-sprev').boundingBox()).width;
   const sc = async () => p.page.locator('.ad-sc').boundingBox();
   // Move: drag the circle 60 px left and 40 px down (preview pixels).
@@ -527,8 +527,8 @@ test('video spot (deviation 28): move, resize, "Automatisch", the tight switch; 
   await p.page.mouse.down();
   await p.page.mouse.move(b.x + b.width / 2 - 60, b.y + b.height / 2 + 40, { steps: 6 });
   await p.page.mouse.up();
-  st = await saved(p.page, 'spot moved', x => x.spots[I] && x.spots[I].x !== 1640);
-  assert.ok(Math.abs(st.spots[I].x - (1640 - 60 * kk)) <= 2 && Math.abs(st.spots[I].y - (250 + 40 * kk)) <= 2 && st.spots[I].d === 360, `moved: ${JSON.stringify(st.spots[I])}`);
+  st = await saved(p.page, 'spot moved', x => x.spots[I] && x.spots[I].x !== 1670);
+  assert.ok(Math.abs(st.spots[I].x - (1670 - 60 * kk)) <= 2 && Math.abs(st.spots[I].y - (250 + 40 * kk)) <= 2 && st.spots[I].d === 360, `moved: ${JSON.stringify(st.spots[I])}`);
   // Resize: drag the handle outwards.
   const h = await p.page.locator('.ad-sc .ad-sz').boundingBox();
   await p.page.mouse.move(h.x + h.width / 2, h.y + h.height / 2);
@@ -547,22 +547,22 @@ test('video spot (deviation 28): move, resize, "Automatisch", the tight switch; 
   assert.ok(st.spots[I].y - st.spots[I].d / 2 <= 1 && st.spots[I].y - st.spots[I].d / 2 >= -1, `clamped to the top edge: ${JSON.stringify(st.spots[I])}`);
   // "Automatisch" brings the checked spot of this built-in slide back.
   await p.page.click('[data-act="spot-auto"]');
-  st = await saved(p.page, 'spot auto', x => x.spots[I].x === 1640);
-  assert.deepStrictEqual(st.spots[I], { x: 1640, y: 250, d: 360 });
+  st = await saved(p.page, 'spot auto', x => x.spots[I].x === 1670);
+  assert.deepStrictEqual(st.spots[I], { x: 1670, y: 250, d: 360 });
   // Keyboard: arrows move, - makes it smaller; then the tight switch.
   await p.page.focus('.ad-sc');
   await p.page.keyboard.press('ArrowLeft');
   await p.page.keyboard.press('-');
   st = await saved(p.page, 'spot keys', x => x.spots[I].d === 340);
-  assert.deepStrictEqual(st.spots[I], { x: 1620, y: 250, d: 340 });
+  assert.deepStrictEqual(st.spots[I], { x: 1650, y: 250, d: 340 });
   await p.page.check('[data-act="spot-tight"]');
   st = await saved(p.page, 'tight', x => x.spots[I].tight === true);
-  assert.deepStrictEqual(st.spots[I], { x: 1620, y: 250, d: 340, tight: true });
+  assert.deepStrictEqual(st.spots[I], { x: 1650, y: 250, d: 340, tight: true });
   await p.page.screenshot({ animations: 'disabled', path: path.join(OUT, 'spot-editor-tight-1440x900.png') });
   // Saved in the deck version on the server.
   const d = (await http(s, 'GET', '/api/deck')).j;
   assert.strictEqual(d.id, st.base);
-  assert.deepStrictEqual(d.slides[I].spot, { x: 1620, y: 250, d: 340, tight: true });
+  assert.deepStrictEqual(d.slides[I].spot, { x: 1650, y: 250, d: 340, tight: true });
   // The server checks the bounds (too small, outside the slide).
   const t = await adminToken(s);
   const bad = structuredClone(d.slides);
@@ -575,7 +575,7 @@ test('video spot (deviation 28): move, resize, "Automatisch", the tight switch; 
   await C.hostStart(host, s);
   await host.page.evaluate(() => { location.hash = '#folie-5'; });
   await waitFor(async () => (await host.page.evaluate(() => window.__wtgCall.over())).slide === I, { what: 'host on slide 5' });
-  assert.deepStrictEqual((await host.page.evaluate(() => window.__wtgCall.over())).spot, { x: 1620, y: 250, d: 340, tight: true });
+  assert.deepStrictEqual((await host.page.evaluate(() => window.__wtgCall.over())).spot, { x: 1650, y: 250, d: 340, tight: true });
   // A new picture gets a spot found automatically (inside the slide, within the bounds).
   await select(p.page, 6);
   const pic = await picture(p.page, 1920, 1080);

@@ -746,7 +746,8 @@ Done and verified:
 - Built-in spots:
   - `e2e/tools/find-spots.cjs` ran the detector on all 19 slides; every slide was looked at.
   - 10 slides were corrected by hand: 3, 4, 5, 6, 7, 8, 9, 15, 16, 17.
-  - 10 slides are tight: 2, 3, 4, 6, 7, 8, 9, 12, 15, 16.
+  - 8 slides are tight: 3, 4, 6, 7, 8, 9, 15, 16. (First 10; on 2026-12-15 the owner asked for fixed, larger
+    spots on slides 2 and 12 and for the spots of 13 and 14 on the seam between the two halves.)
   - The smallest spot is 150 px, on slide 7.
 - Fixed on the way:
   - The own picture stayed black when the own person was added by a later roster update: the stream
