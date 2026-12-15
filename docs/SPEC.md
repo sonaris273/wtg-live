@@ -1063,8 +1063,9 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     inside the slide). The built-in spots (`web/src/ui/spots.ts`) were found by the detector
     (`web/src/ui/spot-detect.ts`: edge density on a 240x135 grid, the own picture's corner and the bottom
     bar reserved, distance transform) run by `e2e/tools/find-spots.cjs`, then checked slide by slide;
-    10 of 19 were corrected by hand where the result touched text, numbers or a face, and four more were
-    set by the owner (2 and 12 larger and fixed, 13 and 14 on the seam between the two halves). On the price
+    10 of 19 were corrected by hand where the result touched text, numbers or a face. On the owner's wish
+    all 19 were then set by hand for symmetry (centred between their neighbours, equal distances, tops on a
+    line with logo, card or headline; 2 and 12 larger and fixed, 13 and 14 on the seam between the halves). On the price
     slide the spot covers neither the card nor the rows (tested with 4 and 5 rows). Tight slides: 3, 4, 6, 7,
     8, 9, 15, 16; the smallest spot is 150 px (slide 7, between headline and logo).
     *Admin:* every slide has a "Video-Platz" (drag, size handle, arrow keys, "Automatisch") and a switch
