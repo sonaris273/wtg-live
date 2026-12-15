@@ -357,7 +357,28 @@ Done and verified, each with its measurement:
   HD 35 s later); it fails if the call is still in HD below the bar. A second test forces slow HD with a
   test hook (`window.__wtgTestHdFps = 8` caps the guest's top layer while in HD; CPU throttling was not
   used because it slows 720p too) and asserts HD is left within 12 s, 720p at >= 85 % within 8 s, no HD
-  for 45 s. E2E repeat runs: in progress (see below once recorded).
+  for 45 s. The 720p reference counts only 1 s windows that stay at 720p both ways (at least 3 s, up to
+  5 s): once, before this rule, HD switched on during the reference and test 2 passed against an 8 fps
+  "720p" rate, which did not count.
+
+  Repeat runs, both HD tests (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node
+  --experimental-strip-types --no-warnings --test --test-concurrency=1 --test-name-pattern "1080p"
+  quality.test.cjs`), 10 in a row on the final test file: **19 of 20 tests passed, 9 of 10 runs fully
+  green**. Test 1: **HD held 4** (HD at 17.8-20.0 fps against 720p references of 17.2-20.4; third
+  participant: 720p 4.7-6.4 s after the join click; at 1 Mbit/s down within 1.0-4.1 s), **guard left HD 5**
+  (720p back at 18.4-20.5 fps both ways; checked 1.9-14.9 s after the guard's log line; no HD 35 s later),
+  **1 failure: HD left by the estimate rule, not the guard**, verbatim `AssertionError [ERR_ASSERTION]:
+  not in HD and the guard did not leave it (flags false,false)`: the server log shows the downlink estimate
+  falling to 1.97 Mbit/s (under the 2 Mbit/s leave threshold) 6 s after HD started on loopback; the video
+  was then 720p at 19.4 fps both ways (720p reference 20.4), so not worse than 720p, but the test counts
+  only "held" and "guard" as passing, as asked. Test 2 (forced slow HD): **10 of 10**, HD at 7.0-8.5 fps
+  against 16.8-20.6 at 720p, left 6.4-7.0 s after HD came on, 720p rate back (17.5-20.5 fps) 2.0-4.1 s
+  later, no HD in the following 45 s, 17.7-20.3 fps at 720p then. Two earlier series on the same guard
+  (before the test fixes above): 9/10 runs (one failure at the call's start, verbatim `Error: video from
+  qssatsujdedy stalled: 65 -> 70` in the shared `receives` helper before any HD; test 1 then: guard left
+  HD 8, HD held 1) and an interrupted one (3 runs; one failure, `720p frame rate back (guest 15.2/19.8,
+  host 15.2/19.8)`, because the guard left HD during the single sample; the test now polls for up to 10 s).
+  No run ended with the call in HD below 85 % of the 720p rate.
 
 Full suite, 5 runs in a row on 32b3e66 (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test`):
 25/26, 26/26, 25/26, 26/26, 25/26. Every failure was the new HD test, verbatim

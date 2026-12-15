@@ -256,8 +256,22 @@ async function base720(c) {
     throw new Error(`${e.message}: guest gets ${g?.videoWidth}x${g?.videoHeight}, host gets ${h?.videoWidth}x${h?.videoHeight}; modes ${(await C.state(c.host.page)).mode}/${(await C.state(c.guest.page)).mode}`);
   });
   await sleep(1000);
-  const [g, h] = await Promise.all([rxv(c.guest.page, c.hp, 5000), rxv(c.host.page, c.gp, 5000)]);
-  console.log(`  720p before HD: guest gets ${fv(g)}; host gets ${fv(h)}`);
+  // Up to 5 one-second windows; only windows at 720p at both ends count (HD can switch on meanwhile:
+  // seen once, the reference was then taken in HD at 8 fps). At least 3 s are needed.
+  const sum = { g: { f: 0, b: 0, w: 1280 }, h: { f: 0, b: 0, w: 1280 }, s: 0 };
+  for (let k = 0; k < 5; k++) {
+    const a = await Promise.all([Mx.fromPid(c.guest.page, c.hp), Mx.fromPid(c.host.page, c.gp)]);
+    await sleep(1000);
+    const b = await Promise.all([Mx.fromPid(c.guest.page, c.hp), Mx.fromPid(c.host.page, c.gp)]);
+    if (![...a, ...b].every(s => s.videoHeight === 720)) break;
+    sum.g.f += b[0].videoFrames - a[0].videoFrames; sum.g.b += b[0].videoBytes - a[0].videoBytes;
+    sum.h.f += b[1].videoFrames - a[1].videoFrames; sum.h.b += b[1].videoBytes - a[1].videoBytes;
+    sum.s += 1;
+  }
+  assert.ok(sum.s >= 3, `a 720p reference of at least 3 s before HD (got ${sum.s} s)`);
+  const one = x => ({ w: 1280, h: 720, fps: x.f / sum.s, kbps: Math.round(x.b * 8 / (sum.s * 1000)) });
+  const [g, h] = [one(sum.g), one(sum.h)];
+  console.log(`  720p before HD (${sum.s} s): guest gets ${fv(g)}; host gets ${fv(h)}`);
   return { g: g.fps, h: h.fps };
 }
 const guardLeft = () => server.logs().split('\n').filter(l => l.includes('off for this call'));
@@ -356,6 +370,8 @@ test('1080p frame-rate guard (deviation 25): HD that costs frame rate is left, 7
   console.log(`  HD at ${fv(slow)} (720p before: ${base.h.toFixed(1)} fps): left after ${offMs} ms; ${fv(back)} ${backMs} ms later; guard: ${left.length} line(s)`);
   assert.ok(left.length > 0, 'the guard left HD');
   assert.ok(offMs <= 12000, `HD left within 12 s (${offMs} ms)`);
+  // waitFor's last 2 s sample may start just before its 8 s: the bound actually held is 10 s.
+  assert.ok(backMs <= 10000, `720p frame rate back within 10 s of leaving (${backMs} ms)`);
   // No retry: HD_RETRY (30 s) plus a try would have come within 45 s.
   for (let k = 0; k < 45; k++) {
     await sleep(1000);
