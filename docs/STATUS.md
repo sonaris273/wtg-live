@@ -654,8 +654,8 @@ does not paint it, which is why nothing showed here. Fixed: the transition names
 `max-width` only.
 Verified in Chromium: `transition.test.cjs` now checks after every flight that nothing of the view that
 was left is still visible (`checkVisibility`); it failed before the fix ("#f2f div.say", "#f2f p.eyebrow",
-...) and passes after it. `transition`, `visual`, `spots`, `offer`: 17/17. Not verified: Safari itself
-(the owner's re-test is open). The prototype in `legacy/app.css` has the same rule; not changed.
+...) and passes after it. `transition`, `visual`, `spots`, `offer`: 17/17. Safari: the owner re-tested
+on his Mac and confirmed that the dark moment is gone (2026-12-15); not tested here. The prototype in `legacy/app.css` has the same rule; not changed.
 Two earlier guesses were taken out again, because the recording showed they were not the cause:
 `decoding="sync"` with a kept stage layer on Safari, and a second way of running the flight on Safari
 ("hole in the cover"). Kept from that round: the fix of a test race in `offer.test.cjs` (the host's
