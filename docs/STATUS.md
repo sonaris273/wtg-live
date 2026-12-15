@@ -473,5 +473,12 @@ Done and verified:
 - Visual parity (`e2e/visual.test.cjs`) passes with the panel minimised (chip hidden as `data-v2`);
   slide 16 is not compared any more because it replaces the prototype's image (deviation 26).
 
+Full suite, 2 runs in a row on 50702a7 (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test`,
+32 tests): **32/32, 32/32**, no failures. Price to the guest: figures after 3-4 ms, numbers settled after
+548-554 ms. HD test 1 both times: guard left HD (720p at 19.6-19.8 fps). Noise filter added 13 and 21 ms.
+A trial run before the commit (same code, panel open on the presenter's page in every test) was 31/32:
+the HD test, verbatim `AssertionError [ERR_ASSERTION]: HD at >= 85 % of the 720p frame rate (guest
+18.0/20.4, host 16.8/20.4)` (HD held, the guard did not fire); automatic HD ships off (`WTG_HD`).
+
 Not verified: other browsers than Chromium; touch devices (a swipe on a slider is kept from paging the
 slides by code, not tested); a real CRM price rule.
