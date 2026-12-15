@@ -925,3 +925,7 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     current estimate while video is held back and no loss is reported, and restarts the estimator
     (`bwe().reset`) once the estimate rises again after a loss episode (constants `RECOVER_*`). This uses
     only `str0m`'s public API; it would be dropped if `str0m` recovers by itself.
+23. **The green-room check judges the path, not the bandwidth** (15). Before admission no media flows on the
+    guest's transport, so a 3 s bandwidth probe would need padding the SFU only sends with active media.
+    The check uses what the transport shows in that time: relay or not, round trip, loss. A bandwidth part
+    would need a probe stream from the SFU before admission.

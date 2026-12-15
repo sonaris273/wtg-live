@@ -307,6 +307,13 @@ fn silent_server_is_detected_after_15s() {
 }
 
 #[test]
+fn the_clock_is_measured_right_after_welcome() {
+    let mut h = H::new(false, None, None);
+    let c = h.welcome("guest", false, false);
+    assert!(sent_types(&c).iter().any(|t| t == "ping"), "a ping right after welcome: {:?}", sent_types(&c));
+}
+
+#[test]
 fn pong_gives_rtt_and_clock_offset() {
     let mut h = H::new(false, None, None);
     h.welcome("guest", false, false);

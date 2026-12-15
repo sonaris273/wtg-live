@@ -278,7 +278,7 @@ function onCommand(c: Command): void {
       else if (c.key === 'host' && !c.value) store.set('host', null);
       break;
     case 'view': render(c.view); break;
-    case 'present': present(c.slide, c.mode, c.how); break;
+    case 'present': if (ROLE === 'guest') videoAnchor = { i: c.slide, at: Number(c.at) }; present(c.slide, c.mode, c.how); break;
     case 'joined': onJoined(c.first); break;
     case 'toast': toastKey(c.key, c.name); break;
     case 'quality': quality(c.list); break;
@@ -358,9 +358,53 @@ function setupState(v: View): void {
   else if (v.wantsCall && (v.phase === 'connecting' || v.phase === 'reconnecting' || v.phase === 'idle')) msg = de.setup.connecting;
   else if (v.phase === 'green_room' && n && n !== 'ended') msg = (n === 'denied' ? de.setup.denied : de.errors[n]) ?? '';
   if (msg || !localState) setState(msg);
+  maybeCheck(v);
   sGo.disabled = v.phase === 'knocking' || (v.wantsCall && v.phase !== 'green_room' && v.phase !== 'failed');
   // Retry from a terminal failure: the button joins again.
   sGo.dataset.retry = v.phase === 'failed' ? '1' : '';
+}
+
+/* ---------- Synced slide video (spec 13, M5) ---------- */
+// Server time (ms) when the current slide began: the host's own estimate when it changes the slide, the
+// server's stamp `at` for guests. Videos then play at (server now - start) on every page.
+let videoAnchor: { i: number; at: number } | null = null;
+function videoClock(i: number): number | null {
+  if (!videoAnchor || videoAnchor.i !== i || !V || V.clockOffset === null) return null;
+  return Math.max(0, (performance.now() + V.clockOffset - videoAnchor.at) / 1000);
+}
+
+/* ---------- Green-room connection check (spec 15, M5) ---------- */
+// Once the guest's transport is up (it connects in the green room, before admission), three seconds of
+// its statistics give a verdict: relayed (TURN), weak (round trip or loss too high) or good. Before
+// admission no media flows, so this judges the path (round trip of the connectivity checks, relay or not,
+// loss if any), not the bandwidth.
+const CHECK_MS = 3000, CHECK_RTT_WEAK = 250, CHECK_LOSS_WEAK = 0.05;
+type CheckVerdict = 'running' | 'good' | 'weak' | 'relay';
+let checkV: CheckVerdict | null = null;
+const sCheck = $('.s-check');
+function showCheck(v: CheckVerdict): void {
+  checkV = v;
+  sCheck.hidden = false;
+  sCheck.dataset.v = v;
+  sCheck.textContent = de.setup.check[v];
+}
+function maybeCheck(v: View): void {
+  if (ROLE !== 'guest' || checkV || v.phase !== 'green_room' || peer.latest().state !== 'connected') return;
+  showCheck('running');
+  const t0 = performance.now();
+  let rtt = 0, loss = 0, relay = false;
+  const t = window.setInterval(() => {
+    const { state, s } = peer.latest();
+    if (s) {
+      rtt = Math.max(rtt, s.rtt ?? 0);
+      loss = Math.max(loss, s.lossDown ?? 0, s.lossUp ?? 0);
+      relay ||= s.cand === 'relay';
+    }
+    if (state !== 'connected') { clearInterval(t); checkV = null; sCheck.hidden = true; return; }
+    if (performance.now() - t0 < CHECK_MS) return;
+    clearInterval(t);
+    showCheck(relay ? 'relay' : rtt > CHECK_RTT_WEAK || loss > CHECK_LOSS_WEAK ? 'weak' : 'good');
+  }, 250);
 }
 
 /* ---------- Presentation sync (guests apply through the prototype's queue) ---------- */
@@ -608,10 +652,14 @@ export function init(app: AppApi): void {
 
   // Slide changes and Face to Face go to everyone (the server keeps the state, spec 8.4).
   hooks.change = st => {
-    if (ROLE === 'host') shell?.handle({ type: 'present', slide: st.i, mode: st.mode, how: st.how === 'jump' ? 'jump' : 'step' });
+    if (ROLE === 'host') {
+      if (V && V.clockOffset !== null) videoAnchor = { i: st.i, at: performance.now() + V.clockOffset };
+      shell?.handle({ type: 'present', slide: st.i, mode: st.mode, how: st.how === 'jump' ? 'jump' : 'step' });
+    }
     view();
   };
   hooks.idle = () => { view(); tryApply(); };
+  hooks.videoClock = videoClock;
   hooks.mic = toggleMic;
   hooks.cam = () => void toggleCamCall();
   hooks.camOn = () => M.cam && M.hasV;
@@ -670,7 +718,10 @@ export function init(app: AppApi): void {
   (window as unknown as { __wtgCall: unknown }).__wtgCall = {
     view: () => V, role: ROLE, state: () => ({ i: A.S.i, mode: A.S.mode, busy: A.S.busy, call: A.S.call }), room: () => room, entered: () => enteredCall,
     dropSocket: () => shell?.dropSocket(), log: () => shell?.log ?? [], peer: () => peer.debug(), stats: () => peer.stats(),
+    check: () => checkV,
   };
+  // The connection check starts once the transport is up, whatever renders next.
+  window.setInterval(() => { if (V && !setup.hidden) maybeCheck(V); }, 500);
   // The green room opens at once: socket (and in M2 the transport) are ready before the user is (spec 11.5).
   loadEngine().then(() => { if (room) startEngine(); }, () => setState(de.setup.noService, true));
 }

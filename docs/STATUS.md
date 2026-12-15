@@ -148,6 +148,12 @@ without). Checked without regression on this build: scenario 7 and 7b pass, scen
 half the runs; the remaining delay is the trigger (the estimate starts rising only 1.3–2.9 s after the
 release). Verify: `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node --experimental-strip-types --test --test-name-pattern "scenario 10" quality.test.cjs`
 
+Full suite, 5 runs in a row on fccf823 (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test`):
+21/22, 21/22, 21/22, 21/22, 22/22. Every failure was scenario 10's known tail, verbatim:
+`AssertionError [ERR_ASSERTION]: previous layer back within 5 s of the release (6026 ms)`, `(6781 ms)`,
+`(9778 ms)`, `(6657 ms)`; run 5 released in 4026 ms. Scenario 9 in those runs: uplink 0.14-0.69 %,
+downlink 0-0.50 % concealment at 10 % loss. No other test failed, and no `[peer]` warning was logged.
+
 Scenario 10, last bounded attempt (2026-12-15), 5 runs per variant, neither kept: (a) allocating at once
 when the estimate rises after a loss episode (instead of at the next 500 ms tick): full layer after 4.2,
 4.7, 4.8, 7.9 s, one run failed `video paused at 80 kbit/s (1.0 fps)` - the estimate itself starts rising
@@ -241,7 +247,34 @@ Open:
   mobile and relayed networks.
 - Server capacity measurement (participants per vCPU).
 
-## M5 — Beyond Meet
+## M5 — Beyond Meet (in progress, 2026-12-15)
 
-Not started. No M5 feature has a measurement yet, so none ships (spec 18: each feature only with its
-measurement).
+Done and verified, each with its measurement:
+- **Server capacity** (spec 3.3: at least 50 concurrent 1:1 calls on one vCPU): ignored test
+  `capacity_of_one_to_one_calls` in `crates/sfu/src/tests.rs`. Every participant is an in-memory `str0m`
+  client publishing audio (50 packets/s) and three simulcast layers at 30 fps (600 / 2000 / 7000-byte frames,
+  about 150 / 480 / 1700 kbit/s) and receiving the other's top layer; only time inside the SFU is counted.
+  Command: `CARGO_TARGET_DIR=... taskset -c 0 cargo test --release -p wtg-sfu capacity -- --ignored --nocapture`
+  (`WTG_LOAD_CALLS` sets the number). Result: **50 calls: 0.437 s of SFU time per second (44 % of one core)**,
+  100 calls: 0.919 s (92 %); every receiver got >= 30 fps. Not included: UDP send/receive system calls, the
+  socket loop and the control plane of the real server, so the real figure is higher; not measured on a
+  real vCPU.
+- **Green-room connection check** (spec 15): once the guest's transport is up in the green room, 3 s of its
+  statistics give "good", "weak" (round trip > 250 ms or loss > 5 %) or "relay" (TURN), shown under the
+  buttons (`web/src/call/call.ts`, `maybeCheck`). Test `green-room check (spec 15)` in
+  `e2e/quality.test.cjs`: clean path "good" after 3.1 s, 150 ms delay each way "weak" after 3.7 s.
+  Before admission no media flows, so it judges the path, not the bandwidth (deviation 23). The "relay"
+  verdict is not tested here (no TURN server in this environment).
+- **Synced slide video** (spec 13): every page plays a slide video at (server now - the slide's start), from
+  the server's `at` stamp (guests) or the host's own estimate, and corrects drift above 80 ms
+  (`web/src/ui/stage.ts`, `hooks.videoClock`); the engine now measures the clock right after `welcome`
+  instead of 5 s later (unit test `the_clock_is_measured_right_after_welcome`). Test `synced slide video`
+  in `e2e/quality.test.cjs` (a second guest joins 3 s after the video started): host-guest offset 32-58 ms
+  in 5 of 5 runs (8 samples each); without the sync the same test measures 7.07 s.
+
+Full suite with these changes (one run): 23/24; the failure was scenario 10's known tail, verbatim
+`AssertionError [ERR_ASSERTION]: previous layer back within 5 s of the release (6514 ms)`.
+
+Not done: noise-suppression worklet (10.4; `crates/dsp` is still a placeholder, no delay measurement, so
+the "Geräusche stärker filtern" toggle does not ship), 1080p mode for 1:1 (9.4). VP9/AV1, M6 and H.264 left
+out as agreed.

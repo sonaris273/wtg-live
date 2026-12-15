@@ -338,6 +338,10 @@ export const peer = {
       counters: { ...counters }, last,
     };
   },
+  /** The latest one-second statistics sample and the transport state (green-room check). */
+  latest(): { state: string; s: StatsSample | null } {
+    return { state: pc?.connectionState ?? 'none', s: last };
+  },
   /** For tests: the raw statistics of the current transport. */
   async stats(): Promise<unknown[]> {
     const out: unknown[] = [];

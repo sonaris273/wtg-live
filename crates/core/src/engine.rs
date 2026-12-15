@@ -1000,6 +1000,12 @@ impl Engine {
         self.ws_down_since = None;
         self.cancel(T_QUIET_WS);
         self.cancel(T_RECONNECT);
+        // The clock offset is needed early (synced slide video for late joiners, spec 13): measure it now
+        // instead of at the first regular ping.
+        if self.clock_offset.is_none() {
+            let ts = self.now;
+            self.send(ClientMsg::Ping { ts });
+        }
         if self.pid.as_ref() != Some(&pid) && self.pid.is_some() {
             // A new identity (the old session was not accepted): nothing from before applies.
             self.admitted = false;

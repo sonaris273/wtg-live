@@ -362,3 +362,7 @@ body.ui #callbar,#callbar.wait{opacity:1}
 #overlay td,#overlay th{padding:2px 8px 2px 0;text-align:left;white-space:nowrap}
 #overlay th{color:rgba(255,255,255,.6);font-weight:600}
 @media (prefers-reduced-motion:reduce){#banner{animation:none}}
+
+/* Green-room connection check (spec 15) */
+.s-check{margin:.4em 0 0;font-size:.92em;opacity:.85}
+.s-check[data-v=weak],.s-check[data-v=relay]{color:var(--warn, #b4690e)}

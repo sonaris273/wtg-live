@@ -24,12 +24,38 @@ export const slides = $$('.slide', el.stage);
 const edge = $('#edge');
 export const N = slides.length;
 
+/** Where a slide video should be: in a call, the time since its slide began on the shared clock (spec 13, M5). */
+function videoTarget(v: HTMLVideoElement, k: number): number | null {
+  const e = hooks.videoClock ? hooks.videoClock(k) : null;
+  return e === null || !(v.duration > 0) ? null : e % v.duration;
+}
+/** Seeks only when the video is off by more than this (a seek costs a short decode stall). */
+const VIDEO_SYNC_S = 0.08;
+function syncVideo(v: HTMLVideoElement, k: number): void {
+  const t = videoTarget(v, k);
+  if (t === null) return;
+  let d = Math.abs(v.currentTime - t);
+  d = Math.min(d, v.duration - d);
+  if (d > VIDEO_SYNC_S) v.currentTime = t;
+}
 export function playVideos(): void {
   slides.forEach((s, k) => $$<HTMLVideoElement>('video', s).forEach(v => {
-    if (k === S.i && S.mode === 'deck') { if (v.dataset.on !== '1') { v.currentTime = 0; v.dataset.on = '1'; } v.play().catch(() => {}); }
-    else { v.pause(); v.dataset.on = ''; }
+    if (k === S.i && S.mode === 'deck') {
+      if (v.dataset.on !== '1') {
+        v.dataset.on = '1';
+        v.currentTime = videoTarget(v, k) ?? 0;
+        if (!(v.duration > 0)) v.addEventListener('loadedmetadata', () => syncVideo(v, k), { once: true });
+      }
+      v.play().catch(() => {});
+    } else { v.pause(); v.dataset.on = ''; }
   }));
 }
+// Playback drifts (start-up, stalls, timer differences), and a late joiner learns the start only after its
+// video began: check four times a second (a few property reads; a seek only past VIDEO_SYNC_S).
+setInterval(() => {
+  if (!hooks.videoClock || S.mode !== 'deck') return;
+  $$<HTMLVideoElement>('video', slides[S.i]).forEach(v => { if (v.dataset.on === '1' && !v.paused) syncVideo(v, S.i); });
+}, 250);
 export function setSlide(i: number): void {
   slides.forEach((s, k) => s.classList.toggle('cur', k === i));
   S.i = S.at = i;

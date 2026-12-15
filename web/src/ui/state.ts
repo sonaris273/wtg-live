@@ -19,7 +19,9 @@ export const hooks: {
   mic: (() => void) | null;
   boot: (() => boolean) | null;
   key: ((e: KeyboardEvent) => boolean) | null;
-} = { change: null, idle: null, cam: null, camOn: null, mic: null, boot: null, key: null };
+  /** In a call: seconds since slide `i` began on the call's shared clock (synced slide video), else null. */
+  videoClock: ((i: number) => number | null) | null;
+} = { change: null, idle: null, cam: null, camOn: null, mic: null, boot: null, key: null, videoClock: null };
 
 export const emit = (st: ChangeEvent): void => { if (hooks.change) hooks.change(st); };
 export const idle = (): void => { if (hooks.idle) setTimeout(hooks.idle, 0); };

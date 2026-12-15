@@ -83,6 +83,10 @@ Geh die Punkte der Reihe nach durch:
 6. **Ton fehlt nur beim Gast?** Auf iPhones muss man manchmal einmal auf „Ton einschalten“ tippen.
 7. **„Der Call ist gerade voll“?** Es passen höchstens 8 Personen in einen Call.
 8. **Die Seite sagt, sie muss neu geladen werden?** Es gibt eine neue Version. Einmal neu laden.
+9. **Was der Gast vor dem Beitreten sieht:** Die Seite prüft drei Sekunden lang seine Verbindung und
+   schreibt dann „gut“, „schwach“ oder „über einen Umweg“. „Schwach“ heißt: Es kann ruckeln, der Ton hat
+   trotzdem Vorrang. „Über einen Umweg“ heißt: Es läuft über den Relay-Dienst – das klappt, ist aber etwas
+   träger.
 
 Hilft das alles nicht: Uhrzeit des Anrufs notieren und der technischen Person geben. Zu jedem Anruf wird
 eine kurze technische Zusammenfassung gespeichert (ohne Namen), mit der sich der Fehler finden lässt.

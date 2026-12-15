@@ -158,3 +158,59 @@ test('scenario 10: downlink capped to 300 then 80 kbit/s, layers step down, vide
   // Target (owner, 2026-12): the previous layer is back within 5 s of the release.
   assert.ok(fullMs <= 5000, `previous layer back within 5 s of the release (${fullMs} ms)`);
 });
+
+test('green-room check (spec 15): good on a clean path, weak at 300 ms round trip', async () => {
+  const host = await person('host');
+  const link = await C.hostStart(host, server);
+  const verdict = async (name, impair) => {
+    const g = await person(name);
+    await g.page.goto(link);
+    await waitFor(async () => (await C.phase(g.page)) === 'green_room', { what: `${name} green room` });
+    const pid = await Mx.pidOf(g.page);
+    if (impair) await Mx.post(server.url + '/debug/impair', { pid, up: { delayMs: 150 }, down: { delayMs: 150 } });
+    const t0 = Date.now();
+    const v = await waitFor(async () => {
+      const c = await g.page.evaluate(() => window.__wtgCall.check());
+      return c && c !== 'running' ? c : null;
+    }, { timeout: 20000, what: `${name} check verdict` });
+    const text = await C.text(g.page, '.s-check');
+    console.log(`  ${name}: ${v} after ${Date.now() - t0} ms ("${text}")`);
+    await g.ctx.close();
+    return v;
+  };
+  assert.equal(await verdict('clean', false), 'good');
+  assert.equal(await verdict('slow', true), 'weak');
+});
+
+test('synced slide video (spec 13, M5): a late joiner plays the slide video within 100 ms of the host', async () => {
+  const host = await person('host'), first = await person('first'), guest = await person('guest');
+  const link = await C.hostStart(host, server);
+  await C.guestJoin(host, first, link, 'Lena');
+  await host.page.keyboard.press('b');
+  await C.inSync(host, [first]);
+  await host.page.keyboard.press('1'); await host.page.keyboard.press('1'); await host.page.keyboard.press('Enter');
+  let s = await C.inSync(host, [first]);
+  assert.deepStrictEqual([s.i, s.mode], [10, 'deck'], `on the video slide (${JSON.stringify(s)})`);
+  // A second guest comes in while the video has been running for a while.
+  await sleep(3000);
+  await C.guestJoin(host, guest, link, 'Max');
+  s = await C.inSync(host, [first, guest]);
+  assert.deepStrictEqual([s.i, s.mode], [10, 'deck'], 'the late joiner is on the video slide');
+  const pos = page => page.evaluate(() => {
+    const v = document.querySelector('.slide.cur video');
+    return v && { now: Date.now(), t: v.currentTime, d: v.duration, playing: !v.paused && v.readyState >= 3 };
+  });
+  await waitFor(async () => (await pos(host.page))?.playing && (await pos(guest.page))?.playing, { timeout: 10000, what: 'videos playing' });
+  const diffs = [];
+  for (let k = 0; k < 8; k++) {
+    await sleep(700);
+    const [h, g] = await Promise.all([pos(host.page), pos(guest.page)]);
+    // Host position at the guest's sample time, then the shortest distance around the loop.
+    let d = Math.abs(((h.t + (g.now - h.now) / 1000) - g.t) % h.d);
+    d = Math.min(d, h.d - d);
+    diffs.push(Math.round(d * 1000));
+  }
+  diffs.sort((a, b) => a - b);
+  console.log(`  host-guest video offset ms (sorted): ${diffs.join(', ')}`);
+  assert.ok(diffs[diffs.length - 1] <= 100, `slide video in sync within 100 ms (${diffs.join(', ')})`);
+});
