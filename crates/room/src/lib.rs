@@ -94,6 +94,8 @@ pub enum MediaEvent {
     Publish {
         pid: Pid,
         layers: Vec<LayerCtl>,
+        /// 1080p top layer (spec 9.4, HD mode).
+        hd: bool,
     },
     /// Downlink health of a participant as judged by the SFU (`ok` or `weak`).
     Health {
@@ -1061,9 +1063,9 @@ impl Server {
                 }
             }
             MediaEvent::Speakers { room, list } => self.broadcast(&room, ServerMsg::Speakers { list }),
-            MediaEvent::Publish { pid, layers } => {
+            MediaEvent::Publish { pid, layers, hd } => {
                 if let Some((_, Some(c), _)) = self.locate(&pid) {
-                    self.send(c, ServerMsg::Publish { layers });
+                    self.send(c, ServerMsg::Publish { layers, hd });
                 }
             }
             MediaEvent::Health { pid, state } => {

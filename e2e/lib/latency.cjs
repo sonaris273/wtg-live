@@ -35,6 +35,13 @@ function senderInit() {
     const gain = ctx.createGain(); gain.gain.value = 0;
     const dst = ctx.createMediaStreamDestination();
     osc.connect(gain).connect(dst); osc.start();
+    // Optional steady broadband noise under the clicks (noise filter test): window.__latNoise = level.
+    if (window.__latNoise) {
+      const len = ctx.sampleRate * 2, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
+      let x = 12345;
+      for (let i = 0; i < len; i++) { x = (x * 1103515245 + 12345) >>> 0; d[i] = ((x >>> 8) / (1 << 24) * 2 - 1) * window.__latNoise; }
+      const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true; src.connect(dst); src.start();
+    }
     void ctx.resume();
     let next = Math.ceil(Date.now() / 1000) * 1000 + 1000;
     // Schedule each click on its wall-clock second, mapped into the context's timeline.
@@ -68,7 +75,7 @@ async function startReading(page, pid) {
   await page.evaluate(async who => {
     const video = document.querySelector(`#f2f .pc[data-pid="${who}"] video`) || document.querySelector(`#people .pb[data-pid="${who}"] video`);
     if (!video || !video.srcObject) throw new Error('no video for ' + who);
-    const out = (window.__lat = { g2g: [], m2e: [], bad: 0 });
+    const out = (window.__lat = { g2g: [], m2e: [], bad: 0, floor: [] });
     const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true });
     const onFrame = (now, meta) => {
       const w = video.videoWidth, h = video.videoHeight;
@@ -114,7 +121,11 @@ async function startReading(page, pid) {
           out.m2e.push(((wall % 1000) + 1000) % 1000);
         }
         quiet = 0;
-      } else quiet += ch.length;
+      } else {
+        quiet += ch.length;
+        // The level between clicks (noise floor), from 0.3 s after the last loud block.
+        if (quiet > 0.3 * ctx.sampleRate && out.floor.length < 20000) out.floor.push(rms);
+      }
     };
     // The tile's <video> shows the video track only; the slot's full stream plays in an <audio> element.
     const vt = video.srcObject.getVideoTracks()[0];
@@ -128,10 +139,49 @@ async function startReading(page, pid) {
 
 async function readings(page) { return page.evaluate(() => window.__lat); }
 
+/**
+ * On the sending page with the noise filter on: the raw microphone and the filtered track side by side in
+ * one context, click onsets found per sample in each, so their distance is what the filter path adds.
+ */
+async function startTap(page) {
+  await page.evaluate(async () => {
+    const [raw, out] = window.__wtgCall.nsTracks();
+    if (!raw || !out || raw === out) throw new Error('no filtered microphone');
+    const ctx = new AudioContext({ sampleRate: 48000 });
+    await ctx.resume();
+    const m = ctx.createChannelMerger(2);
+    ctx.createMediaStreamSource(new MediaStream([raw])).connect(m, 0, 0);
+    ctx.createMediaStreamSource(new MediaStream([out])).connect(m, 0, 1);
+    const node = ctx.createScriptProcessor(1024, 2, 1);
+    const tap = (window.__tap = { on: [[], []], ctx, node });
+    const quiet = [0, 0];
+    let n = 0;
+    node.onaudioprocess = e => {
+      for (let c = 0; c < 2; c++) {
+        const ch = e.inputBuffer.getChannelData(c);
+        for (let i = 0; i < ch.length; i++) {
+          if (Math.abs(ch[i]) > 0.3) { if (quiet[c] > 0.3 * ctx.sampleRate) tap.on[c].push(n + i); quiet[c] = 0; } else quiet[c]++;
+        }
+      }
+      n += e.inputBuffer.length;
+    };
+    m.connect(node); node.connect(ctx.destination);
+  });
+}
+
+/** Per click: how much later the filtered onset came than the raw one, in ms. */
+async function tapDelays(page) {
+  return page.evaluate(() => {
+    const [raw, out] = window.__tap.on, d = [];
+    for (const r of raw) { const o = out.find(x => x >= r && x - r < 9600); if (o !== undefined) d.push((o - r) / 48); }
+    return d;
+  });
+}
+
 function pct(xs, p) {
   if (!xs.length) return NaN;
   const s = [...xs].sort((a, b) => a - b);
   return s[Math.min(s.length - 1, Math.floor((p / 100) * s.length))];
 }
 
-module.exports = { senderInit, startReading, readings, pct };
+module.exports = { senderInit, startReading, readings, startTap, tapDelays, pct };

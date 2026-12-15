@@ -87,6 +87,12 @@ Geh die Punkte der Reihe nach durch:
    schreibt dann „gut“, „schwach“ oder „über einen Umweg“. „Schwach“ heißt: Es kann ruckeln, der Ton hat
    trotzdem Vorrang. „Über einen Umweg“ heißt: Es läuft über den Relay-Dienst – das klappt, ist aber etwas
    träger.
+10. **„Geräusche stärker filtern“** (vor dem Beitreten, unter den Geräten): filtert Lüfter, Tippen und
+    Straßenlärm stärker heraus als der Browser selbst. Kostet etwa ein Hundertstel Sekunde Verzögerung.
+    Gibt es nur in Chrome und Edge; in Firefox und Safari fehlt der Schalter.
+11. **Gestochen scharfes Bild zu zweit:** Sind nur zwei im Call und ist die Leitung auf beiden Seiten
+    schnell genug, schaltet das Bild nach etwa 20 Sekunden von selbst auf Full HD. Kommt eine dritte
+    Person dazu oder wird die Leitung schwächer, geht es von selbst zurück.
 
 Hilft das alles nicht: Uhrzeit des Anrufs notieren und der technischen Person geben. Zu jedem Anruf wird
 eine kurze technische Zusammenfassung gespeichert (ohne Namen), mit der sich der Fehler finden lässt.

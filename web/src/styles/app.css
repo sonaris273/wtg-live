@@ -366,3 +366,6 @@ body.ui #callbar,#callbar.wait{opacity:1}
 /* Green-room connection check (spec 15) */
 .s-check{margin:.4em 0 0;font-size:.92em;opacity:.85}
 .s-check[data-v=weak],.s-check[data-v=relay]{color:var(--warn, #b4690e)}
+
+/* Stronger noise filter toggle (spec 10.4) */
+.s-ns:not([hidden]){display:flex;gap:.5em;align-items:center;font-size:.92em;margin:.2em 0 .6em;cursor:pointer}

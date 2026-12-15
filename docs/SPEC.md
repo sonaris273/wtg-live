@@ -358,7 +358,7 @@ Server → client
 | `answer` | `sdp`, `gen` | |
 | `presentation` | `rev`, `slide`, `mode`, `how`, `at` | `at` = server time |
 | `speakers` | `[{pid, level}]` | at most 5 Hz, only on change |
-| `publish` | `layers: [{rid, active, maxBitrate}]` | which simulcast layers to send |
+| `publish` | `layers: [{rid, active, maxBitrate}]`, `hd` | which simulcast layers to send; `hd`: capture 1080p (9.4, deviation 25) |
 | `conn` | `pid`, `state` | `ok`, `weak`, `reconnecting` — for tile badges |
 | `error` | `code`, `fatal`, `retryMs?` | codes in 12.4 |
 | `going_away` | `retryMs` | server is restarting; reconnect after `retryMs` |
@@ -929,3 +929,25 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     guest's transport, so a 3 s bandwidth probe would need padding the SFU only sends with active media.
     The check uses what the transport shows in that time: relay or not, round trip, loss. A bandwidth part
     would need a probe stream from the SFU before admission.
+24. **The stronger noise filter runs in a worker on the microphone's own frames, not in an AudioWorklet**
+    (10.4). Measured with the worklet design (raw and filtered microphone side by side in one page): the
+    filter path added 28–58 ms (19.3 ms of it re-blocking 128-sample quanta into RNNoise's 480-sample frames
+    plus RNNoise's own frame; the rest the second WebAudio hop's buffers), over the 30 ms limit. Chromium's
+    `MediaStreamTrackProcessor` delivers the microphone in 10 ms frames, exactly 480 samples at 48 kHz, so
+    a worker runs RNNoise on them and writes into a `MediaStreamTrackGenerator` track: 10.0 ms added
+    (RNNoise's frame), nothing re-blocked, no WebAudio on the path. Firefox and Safari lack these APIs for
+    audio, so the toggle is hidden there (they keep the browser's own suppression). The voice-activity
+    value RNNoise returns is not used for the talking indicator (the existing local analyser stays). The
+    WASM module is instantiated without `wasm-bindgen`'s JS glue (numbers-only exports).
+25. **1080p for a call of two is switched by the SFU, not offered in the green room** (9.4). The SFU sets
+    `hd` in `publish` (both publishers capture 1920x1080, the top layer up to 3 Mbit/s, the lower layers
+    scaled to stay 360p and 180p) when exactly two participants are admitted, both receive each other's top
+    layer into a tile taller than 720p covers (900 device pixels), the call has run 15 s without loss and
+    both downlink estimates reach 3.7 Mbit/s (3 Mbit/s plus audio within the allocation's 85 % share; to
+    show that, both sides are padded for up to 8 s, then not again for 30 s). It goes back to 720p when a
+    third participant is admitted, loss is reported, an estimate falls below 2 Mbit/s, or the allocation
+    drops the top layer for 1.5 s. The leave threshold is below the entry one because in HD less than
+    3 Mbit/s is often sent (1.1–1.3 Mbit/s measured with the test camera), so the estimate above that is
+    untested and moves by seconds (2.3–5.1 Mbit/s seen on loopback without loss). The browser's own
+    uplink controller limits the top layer if the publisher's uplink cannot carry it; the SFU does not
+    check the uplink beforehand.

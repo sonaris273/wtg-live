@@ -18,4 +18,10 @@ for (const f of readdirSync(dir)) {
 for (const [f, gz] of rows) console.log(`${(gz / 1024).toFixed(1).padStart(8)} kB gz  ${f}`);
 console.log(`JS before call: ${(js / 1024).toFixed(1)} kB gz (budget 120)`);
 console.log(`WASM core:      ${(wasmCore / 1024).toFixed(1)} kB gz (budget 150)`);
+// Lazy, loaded only when "Geräusche stärker filtern" is switched on.
+const dspPath = new URL('../dist/wasm/wtg_dsp.wasm', import.meta.url).pathname;
+try {
+  const dsp = gzipSync(readFileSync(dspPath), { level: 9 }).length;
+  console.log(`Noise filter:   ${(dsp / 1024).toFixed(1)} kB gz (lazy, worker ${gzipSync(readFileSync(new URL('../dist/worklets/ns-worker.js', import.meta.url).pathname)).length} B gz)`);
+} catch { console.log('Noise filter:   not built'); }
 if (js > 120 * 1024 || wasmCore > 150 * 1024) { console.error('payload budget exceeded'); process.exit(1); }

@@ -208,6 +208,25 @@ chained per sender, each reading fresh parameters (`web/src/call/peer.ts`, `setE
 fails a test whose clients logged `[peer] setParameters` or `[peer] camera encodings`
 (`e2e/lib/call.cjs`, `unexpectedWarnings`); 20 scenario 9 runs passed with it.
 
+Scenario 1 "video stalled" (2026-12-15). Measured: `media.test.cjs` 20 times on db79f4c's code and 20 times on
+fccf823, alternating (`WTG_LOG_LEVEL=info,str0m=warn,wtg_sfu::alloc=trace`): db79f4c 1 failure in 20
+(`Error: video from exnz2kxvrknq stalled: 8 -> 8`), fccf823 0 in 20; every other test passed in all 40
+runs. The difference between the two is not significant; the cause is older than either. Cause, from the
+SFU's allocation trace of the failing run and of the coordinator's failing suite run: the subscriber that
+was alone before (the host) gets its first source, its downlink estimator restarts at 1000 kbit/s, and 0.2-
+0.7 s later the estimate falls without any loss report, to 235 and then 88 kbit/s (coordinator's run: 96
+kbit/s), below the lowest video step: the allocation paused the guest's video for the host (`starved`,
+`weak`) for 3.5 s, until the estimate had crept back to 188 kbit/s. A real stall: the host saw the guest's
+video stop right after admitting them. The same dip happens in every run, only less deep: 30 runs of scenario
+1 (15 under extra CPU load) all show the start-up estimate falling to 230-320 kbit/s within a second, with
+no loss. It is the start burst (keyframes of every layer, a browser still setting up decoders) read as
+delay-based congestion. Fix (`crates/sfu/src/lib.rs`, `rebind`/`allocate`): after the first source the
+estimate is held for 2 s (as after a pause), and when the hold ends, if the estimate has fallen below half
+the held value without loss, the estimator restarts once from the held value. With the fix, 15 runs of
+scenario 1 under the same extra load: the allocation never starved; the start-up restart happened in 10 of
+15 runs, and afterwards the estimate rose to 1.0-1.1 Mbit/s within a second (none fell again). Result on the
+final commit: see "Full suite" at the end of M5.
+
 Deviations 14–17 in `docs/SPEC.md` (frame-level forwarding kept; temporal dropping only as instant
 reaction; lowest layer always on; scenario 7 does not cause an ICE restart in Chromium).
 
@@ -277,9 +296,40 @@ Done and verified, each with its measurement:
   in `e2e/quality.test.cjs` (a second guest joins 3 s after the video started): host-guest offset 32-58 ms
   in 5 of 5 runs (8 samples each); without the sync the same test measures 7.07 s.
 
-Full suite with these changes (one run): 23/24; the failure was scenario 10's known tail, verbatim
-`AssertionError [ERR_ASSERTION]: previous layer back within 5 s of the release (6514 ms)`.
+- **Stronger noise filter** (spec 10.4, "Geräusche stärker filtern", off by default): RNNoise
+  (`nnnoiseless` 0.5, BSD-3) in `crates/dsp`, built to WASM by `web/scripts/build-wasm.mjs`; in Chromium a
+  worker runs it on the microphone's 10 ms frames (`web/public/worklets/ns-worker.js`, deviation 24). Loaded
+  only when the toggle is on: WASM 354,732 bytes, **195.7 kB gzip** (size check, `npm run build`), worker
+  1.4 kB gzip; nothing of it is in the initial payload (JS 61.2 kB gz of 120, core WASM 105.6 kB of 150).
+  Test `noise filter (spec 10.4)` in `e2e/latency.test.cjs`: the guest's microphone is 1 kHz clicks on the
+  wall-clock second over white noise (0.04), six calls alternating off/on, the host measures mouth to ear
+  and the level between clicks; with the filter on the guest page also measures the filter path alone (raw
+  and filtered microphone side by side). Result (one run, 3 calls each): mouth to ear p50 off 73/78/80 ms,
+  on 77/84/90 ms, **added 6 ms** (median of calls; target < 30); filter path alone **10.0 ms** in every
+  click of every call (0.0-0.2 ms spread); **noise floor -33.2 dB** (median; per call -26.7 to -44.4 dB);
+  every click still heard. Unit tests in `crates/dsp`: steady noise -25 dB after adaptation, a click passes
+  10.1 ms later. Buffering: none beyond RNNoise's frame (Chromium's frames are 480 samples). With the
+  AudioWorklet design of the spec the same measurement gave 28-58 ms (19.3 ms of re-blocking and RNNoise
+  plus 9-35 ms of the second WebAudio hop), so that design was dropped. Firefox and Safari: toggle hidden
+  (no audio `MediaStreamTrackProcessor`); not tested here. The filter bypasses itself on frames other than
+  480 samples at 48 kHz or when a frame takes over 6 ms five times in a row (not triggered in the tests;
+  about 1.8 ms of CPU per second of audio measured in Node).
+- **1080p for a call of two** (spec 9.4, HD mode; deviation 25): switched by the SFU (`hd` in `publish`)
+  when exactly two are in the call, both receive each other's top layer into a tile taller than 720p
+  covers, 15 s without loss, and both downlink estimates reach 3.7 Mbit/s (both sides padded for up to 8 s
+  to show it); back to 720p on a third participant, loss, an estimate below 2 Mbit/s or the allocation
+  dropping the top layer. Unit tests `a_call_of_two_goes_hd_and_back_to_720p_when_a_third_joins`,
+  `a_call_of_two_with_tiles_720p_covers_stays_at_720p`. Test `1080p in a call of two` in
+  `e2e/quality.test.cjs` (1920x1080 windows at 2x, the guest in a second browser because contexts of one
+  browser share its test camera): HD after 23.1 s, guest receives **1920x1080 at 18.6 fps, 1019 kbit/s**,
+  host 1920x1080 at 17.8 fps, 997 kbit/s (the test camera's content needs ~1 Mbit/s even at 1080p and
+  delivers at most 20 fps); third participant joins: 720p everywhere 5.9 s after the join click; after it
+  leaves HD comes back; guest's downlink capped at 1 Mbit/s: down to 640x360 within 2.1 s, the host
+  captures at 720p again. Scenario 12 (latency) runs in 1280x720 windows, where the tiles are small and HD
+  does not switch on, so its numbers are not affected by design; latency in HD mode itself was not
+  measured (the latency test's camera is a canvas, which cannot switch to 1080p). Earlier runs of the HD
+  test failed in three ways that led to the final design: an estimate that stayed flat while padded (the
+  estimator is now restarted at the start of a try), leaving HD at 3 Mbit/s although ~1.1 Mbit/s was sent
+  (now 2 Mbit/s), and a shared test camera. Not tested: a real camera, a real uplink below 3 Mbit/s.
 
-Not done: noise-suppression worklet (10.4; `crates/dsp` is still a placeholder, no delay measurement, so
-the "Geräusche stärker filtern" toggle does not ship), 1080p mode for 1:1 (9.4). VP9/AV1, M6 and H.264 left
-out as agreed.
+VP9/AV1, M6 and H.264 left out as agreed.

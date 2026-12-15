@@ -5,7 +5,7 @@ import type { AppApi } from '../ui/app';
 import type { Mode } from '../ui/state';
 import { toast } from '../ui/toast';
 import { $, $$, mk, session, store } from '../ui/util';
-import { audioCtx, buildSend, deviceHooks, getMedia, M, mediaError, stopReal } from './devices';
+import { audioCtx, buildSend, deviceHooks, getMedia, M, mediaError, nsState, stopReal } from './devices';
 import { loadEngine, Shell } from './engine';
 import type { Banner, Command, KnockCard, Member, QualityRow, View } from './engine-types';
 import { peer } from './peer';
@@ -718,7 +718,7 @@ export function init(app: AppApi): void {
   (window as unknown as { __wtgCall: unknown }).__wtgCall = {
     view: () => V, role: ROLE, state: () => ({ i: A.S.i, mode: A.S.mode, busy: A.S.busy, call: A.S.call }), room: () => room, entered: () => enteredCall,
     dropSocket: () => shell?.dropSocket(), log: () => shell?.log ?? [], peer: () => peer.debug(), stats: () => peer.stats(),
-    check: () => checkV,
+    check: () => checkV, ns: () => nsState, nsTracks: () => [M.real?.getAudioTracks()[0] ?? null, M.audio],
   };
   // The connection check starts once the transport is up, whatever renders next.
   window.setInterval(() => { if (V && !setup.hidden) maybeCheck(V); }, 500);

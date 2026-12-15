@@ -72,22 +72,47 @@ const RECOVER_CHAIN_GAIN: f64 = 1.3;
 const RECOVER_CHAIN_STEP: Duration = Duration::from_millis(400);
 /// While the downlink estimate holds video back, a probe for more is re-armed this often.
 const PROBE_EVERY: Duration = Duration::from_secs(4);
+/// 1080p in a call of two (spec 9.4, `f` in HD mode): the publishers capture and send their top layer at
+/// 1920x1080 and up to HD_RATE (3 Mbit/s) once both downlink estimates carry it: HD_ENTER is HD_RATE plus
+/// audio within BUDGET_SHARE. They go back to 720p when either side stops getting the top layer for
+/// HD_SHORT checks in a row (the allocation, with the layer's measured rate, no longer fits it), when
+/// loss is reported, when either estimate falls below HD_LEAVE, or when a third participant joins.
+/// HD_LEAVE is well below HD_ENTER: in HD less than HD_RATE is often sent (1.1-1.3 Mbit/s measured with
+/// Chromium's test camera), so the estimate above that is untested and wanders (seen: 2.3-5.1 Mbit/s on
+/// loopback within seconds, without loss).
+const HD_RATE: u64 = 3_000_000;
+const HD_ENTER: u64 = 3_700_000;
+const HD_LEAVE: u64 = 2_000_000;
+const HD_SHORT: u32 = 3;
+/// An estimate rises to at most 1.5x of what is acknowledged, so with 720p flowing it cannot show
+/// HD_ENTER: once a call of two has received its full layers without loss for HD_STABLE (an upgrade after
+/// good seconds, as in spec 11.4), both sides are padded towards HD_ENTER for at most HD_TRY. A try that
+/// fails, and leaving HD, wait HD_RETRY before the next try.
+const HD_STABLE: Duration = Duration::from_secs(15);
+/// Only for tiles taller than this (device pixels): smaller ones are covered by 720p (see
+/// `layer_for_height`), so 1080p would cost bandwidth without a visible gain.
+const HD_TILE: u32 = 720 * 5 / 4;
+const HD_TRY: Duration = Duration::from_secs(8);
+const HD_RETRY: Duration = Duration::from_secs(30);
 /// Simulcast layer names in quality order (spec 9.4); other rids sort after these in offer order.
 const RID_ORDER: [&str; 3] = ["q", "h", "f"];
 /// Nominal bitrate per rid (spec 9.4), used until the layer's real rate has been measured.
-fn nominal_rate(rid: Option<&Rid>) -> u64 {
+fn nominal_rate(rid: Option<&Rid>, hd: bool) -> u64 {
     match rid.map(|r| &**r) {
         Some("q") => 150_000,
         Some("h") => 500_000,
+        Some("f") if hd => HD_RATE,
         Some("f") => 1_700_000,
         _ => 800_000,
     }
 }
-/// Pixel height of each rid at a 720p capture, for choosing the smallest layer that covers a tile.
-fn layer_height(rid: Option<&Rid>) -> u32 {
+/// Pixel height of each rid at a 720p capture (1080p for `f` in HD mode), for choosing the smallest
+/// layer that covers a tile.
+fn layer_height(rid: Option<&Rid>, hd: bool) -> u32 {
     match rid.map(|r| &**r) {
         Some("q") => 180,
         Some("h") => 360,
+        Some("f") if hd => 1080,
         _ => 720,
     }
 }
@@ -214,6 +239,8 @@ struct Peer {
     /// After a pause in what is sent to this participant (the source's outage, everyone's camera off), the
     /// burst at resumption is no congestion evidence: until then the estimate is not lowered.
     resume_grace: Option<Instant>,
+    /// When the start-up hold after the first source ends and the estimate is checked once.
+    start_check: Option<Instant>,
     /// Last receiver report of more than 1 % loss on what we send, and the last recovery probe.
     lossy_at: Option<Instant>,
     recover_at: Option<Instant>,
@@ -229,6 +256,11 @@ struct Peer {
     /// Since when the allocation has not starved (recovery from `weak` needs 2 s of it).
     ok_since: Option<Instant>,
     quality_at: Option<Instant>,
+    /// As a publisher: sends its top layer at 1080p (HD mode). As a subscriber: padded towards HD_ENTER
+    /// during an HD try.
+    hd: bool,
+    hd_pad: bool,
+    published_hd: bool,
 }
 
 /// Incoming bitrate of one layer.
@@ -283,7 +315,7 @@ impl Peer {
         }
         (0..self.layer_count())
             .map(|l| {
-                let nominal = nominal_rate(self.rid(l).as_ref());
+                let nominal = nominal_rate(self.rid(l).as_ref(), self.hd);
                 // A measured rate, but never far below nominal: a layer that just started is ramping up.
                 self.meters.get(l).and_then(|m| m.rate).map_or(nominal, |r| (r as u64).max(nominal / 3))
             })
@@ -295,7 +327,7 @@ impl Peer {
         let top = self.layer_count() - 1;
         let Some(h) = h else { return top };
         // A layer covers a tile up to 25 % larger than itself.
-        (0..=top).find(|&l| layer_height(self.rid(l).as_ref()) * 5 / 4 >= h).unwrap_or(top)
+        (0..=top).find(|&l| layer_height(self.rid(l).as_ref(), self.hd) * 5 / 4 >= h).unwrap_or(top)
     }
 
     /// Highest layer that is not known to be failing (the lowest always counts as available).
@@ -350,6 +382,14 @@ fn rid_rank(r: &str) -> usize {
 struct RoomState {
     last_speakers: Vec<Speaker>,
     last_sent: Option<Instant>,
+    /// HD mode (see HD_ENTER): on, the running try, and the earliest next try.
+    hd: bool,
+    hd_try: Option<Instant>,
+    hd_next: Option<Instant>,
+    /// Checks in a row (one per ALLOCATE_EVERY) in HD mode with a side not getting the top layer.
+    hd_short: u32,
+    /// Since when both sides get their full layers without loss.
+    hd_good: Option<Instant>,
 }
 
 pub struct Sfu {
@@ -583,6 +623,7 @@ impl Sfu {
             for pid in &pids {
                 self.allocate(now, pid);
             }
+            self.update_hd(now);
             for pid in &pids {
                 self.publish(now, pid);
                 self.quality(now, pid);
@@ -687,6 +728,7 @@ impl Sfu {
                     sent: Meter::default(),
                     usable_est: BWE_INITIAL_KBPS * 1000,
                     resume_grace: None,
+                    start_check: None,
                     lossy_at: None,
                     recover_at: None,
                     recover_last: None,
@@ -697,6 +739,9 @@ impl Sfu {
                     weak: false,
                     ok_since: None,
                     quality_at: None,
+                    hd: false,
+                    hd_pad: false,
+                    published_hd: false,
                 },
             );
         }
@@ -1023,6 +1068,14 @@ impl Sfu {
             p.rtc.bwe().reset(Bitrate::bps(est));
             p.estimate = Some(est);
             p.est_hist.clear();
+            // The start is a burst (keyframes of every layer, a browser that is still busy setting up its
+            // decoders): delay feedback in the first moments is no congestion evidence. Seen in e2e runs
+            // without loss: the estimate fell from 1000 to 88-96 kbit/s 0.3-0.7 s after the first source,
+            // below the lowest video step, and video paused for up to 3.5 s right after joining. The
+            // estimate is held as after a pause, and checked once when the hold ends (`start_check`).
+            p.usable_est = est;
+            p.resume_grace = Some(now + RESUME_GRACE);
+            p.start_check = Some(now + RESUME_GRACE);
         }
         let after: Vec<Option<Pid>> = p.slots.iter().map(|s| s.source.clone()).collect();
         if before != after {
@@ -1056,6 +1109,23 @@ impl Sfu {
                 p.outage_est = p.est_hist.iter().max().copied().or(p.estimate);
             }
             return;
+        }
+        // End of the start-up hold (see `rebind`): if the estimate collapsed meanwhile without any loss
+        // report, the collapse came from the start burst; the estimator restarts once from the held value
+        // with another hold. On a link that really is slower, loss or the delay after this hold takes it
+        // down again.
+        if let Some(t) = p.start_check
+            && now >= t
+        {
+            p.start_check = None;
+            let raw = p.estimate.unwrap_or(0);
+            let clean = p.lossy_at.is_none_or(|l| now.saturating_duration_since(l) >= RESUME_GRACE);
+            if clean && raw < p.usable_est / 2 {
+                tracing::info!(%pid, raw, held = p.usable_est, "start-up: estimator restarted");
+                p.rtc.bwe().reset(Bitrate::bps(p.usable_est));
+                p.estimate = Some(p.usable_est);
+                p.resume_grace = Some(now + RESUME_GRACE);
+            }
         }
         if let Some(e) = p.estimate {
             p.est_hist.push_back(e);
@@ -1195,7 +1265,12 @@ impl Sfu {
         // While video is held back and the link reports no loss, pad up to the estimate: `str0m` raises its
         // estimate to at most 1.5x of what is acknowledged, so with little sent (paused or low layer) it
         // cannot climb to the rate of the next layer. Padding never exceeds the estimate (`str0m` pacer).
-        let minimum = if held_back && clean { est } else { 0 };
+        let mut minimum = if held_back && clean { est } else { 0 };
+        if p.hd_pad && !held_back && clean {
+            // HD try (see HD_TRY): padding up to HD_ENTER, bounded by the estimate as above.
+            minimum = HD_ENTER;
+            target = target.max(HD_ENTER * 3 / 2);
+        }
         p.rtc.bwe().set_bitrate(Bitrate::bps(minimum), Bitrate::bps(target));
         tracing::trace!(target: "wtg_sfu::alloc", %pid, raw, est, sent = p.sent.rate.unwrap_or(0.0) as u64, target,
             starved = a.starved, used = a.used, desired = a.desired, steps = ?a.steps, "allocation");
@@ -1244,16 +1319,17 @@ impl Sfu {
         if let Some(x) = need.first_mut() {
             *x = true;
         }
-        if p.published.as_ref() == Some(&need) {
+        let hd = p.hd;
+        if p.published.as_ref() == Some(&need) && p.published_hd == hd {
             return;
         }
         let layers = p
             .rids
             .iter()
             .zip(&need)
-            .map(|(r, a)| LayerCtl { rid: r.to_string(), active: *a, max_bitrate: nominal_rate(Some(r)) as u32 })
+            .map(|(r, a)| LayerCtl { rid: r.to_string(), active: *a, max_bitrate: nominal_rate(Some(r), hd) as u32 })
             .collect();
-        tracing::info!(%pid, ?need, "publish");
+        tracing::info!(%pid, ?need, hd, "publish");
         if let Some(p) = self.peers.get_mut(pid) {
             for (l, on) in need.iter().enumerate() {
                 if let Some(at) = p.on_at.get_mut(l) {
@@ -1265,8 +1341,87 @@ impl Sfu {
                 }
             }
             p.published = Some(need);
+            p.published_hd = hd;
         }
-        self.out.event(MediaEvent::Publish { pid: pid.clone(), layers });
+        self.out.event(MediaEvent::Publish { pid: pid.clone(), layers, hd });
+    }
+
+    /// HD mode for calls of two (see HD_ENTER): switches it on and off per room and marks the
+    /// subscribers to pad during a try. `publish` then tells the publishers.
+    fn update_hd(&mut self, now: Instant) {
+        let rooms: Vec<(RoomId, Vec<Pid>)> =
+            self.admitted.iter().map(|(r, s)| (r.clone(), s.iter().cloned().collect())).collect();
+        for (room, members) in rooms {
+            // Both connected, both sending simulcast video, and nobody else admitted.
+            let pair = members.len() == 2
+                && members.iter().all(|m| {
+                    self.peers.get(m).is_some_and(|p| p.connected && p.video_in.is_some() && p.rids.len() >= 3)
+                });
+            let clean =
+                |p: &Peer| p.lossy_at.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(5));
+            // Every forwarded video slot gets the top layer the source offers, into a tile 720p does not
+            // cover.
+            let full = |p: &Peer| {
+                p.slots.iter().filter(|s| s.source.is_some() && s.video.is_some()).all(|s| {
+                    s.source.as_ref().and_then(|src| self.peers.get(src).map(|sp| (src, sp))).is_some_and(
+                        |(src, sp)| {
+                            s.cur == Some(sp.layer_count() - 1)
+                                && s.want == s.cur
+                                && !p.weak
+                                && p.tiles.get(src).is_some_and(|h| *h > HD_TILE)
+                        },
+                    )
+                })
+            };
+            let peers: Vec<&Peer> = members.iter().filter_map(|m| self.peers.get(m)).collect();
+            let min_est = peers.iter().map(|p| p.usable_est).min().unwrap_or(0);
+            let all_clean = peers.iter().all(|p| clean(p));
+            let all_full = peers.iter().all(|p| full(p));
+            let st = self.rooms.entry(room.clone()).or_default();
+            let was = st.hd;
+            let mut started = false;
+            st.hd_good = if pair && all_clean && all_full { st.hd_good.or(Some(now)) } else { None };
+            let stable = st.hd_good.is_some_and(|t| now.saturating_duration_since(t) >= HD_STABLE);
+            if !pair {
+                st.hd = false;
+                st.hd_try = None;
+            } else if st.hd {
+                st.hd_short = if all_full { 0 } else { st.hd_short + 1 };
+                if min_est < HD_LEAVE || !all_clean || st.hd_short >= HD_SHORT {
+                    st.hd = false;
+                    st.hd_short = 0;
+                    st.hd_next = Some(now + HD_RETRY);
+                }
+            } else if min_est >= HD_ENTER && all_clean {
+                st.hd = true;
+                st.hd_try = None;
+            } else if let Some(t) = st.hd_try {
+                if now.saturating_duration_since(t) > HD_TRY || !all_clean {
+                    tracing::info!(room = %room, min_est, all_clean, "hd try failed");
+                    st.hd_try = None;
+                    st.hd_next = Some(now + HD_RETRY);
+                }
+            } else if stable && st.hd_next.is_none_or(|t| now >= t) {
+                tracing::info!(room = %room, min_est, "hd try");
+                st.hd_try = Some(now);
+                started = true;
+            }
+            let (hd, pad) = (st.hd, st.hd_try.is_some());
+            if hd != was {
+                tracing::info!(room = %room, hd, min_est, all_clean, all_full, "hd mode");
+            }
+            for m in &members {
+                if let Some(p) = self.peers.get_mut(m) {
+                    p.hd = hd && pair;
+                    p.hd_pad = pad;
+                    if started {
+                        // Seen: an estimate that stays flat for many seconds while padding doubles what is
+                        // sent. A restart from the current value runs the estimator's initial probes.
+                        p.rtc.bwe().reset(Bitrate::bps(p.usable_est));
+                    }
+                }
+            }
+        }
     }
 
     /// Server-side numbers for the presenter overlay: which layer of `pid` each other participant gets,

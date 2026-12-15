@@ -309,6 +309,9 @@ pub enum ServerMsg {
     },
     Publish {
         layers: Vec<LayerCtl>,
+        /// Capture and send the top layer at 1920x1080 (spec 9.4, HD mode in a call of two).
+        #[serde(default)]
+        hd: bool,
     },
     Conn {
         pid: Pid,

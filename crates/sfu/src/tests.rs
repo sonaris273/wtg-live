@@ -566,7 +566,7 @@ fn simulcast_layer_follows_the_tile_size_and_publish_pauses_unused_layers() {
     assert!(w.last_marks(b, 10).iter().all(|m| *m == 0x41), "q frames: {:x?}", w.last_marks(b, 10));
     // The publisher was told to send only what is watched.
     let last_publish = w.events.iter().rev().find_map(|e| match e {
-        MediaEvent::Publish { pid, layers } if *pid == w.clients[a].pid => Some(layers.clone()),
+        MediaEvent::Publish { pid, layers, .. } if *pid == w.clients[a].pid => Some(layers.clone()),
         _ => None,
     });
     let layers = last_publish.expect("publish sent");
@@ -577,6 +577,87 @@ fn simulcast_layer_follows_the_tile_size_and_publish_pauses_unused_layers() {
     let ts: Vec<u64> = w.clients[b].got[&v].iter().map(|d| d.time.numer()).collect();
     let max_step = ts.windows(2).map(|p| p[1].wrapping_sub(p[0])).max().unwrap();
     assert!(max_step < 90_000, "no timestamp jump across the layer switch (max step {max_step})");
+}
+
+#[test]
+fn a_call_of_two_goes_hd_and_back_to_720p_when_a_third_joins() {
+    let mut w = World::new();
+    let a = w.add_client_with(0, 2, true);
+    let b = w.add_client_with(1, 2, true);
+    w.connect();
+    w.join(a);
+    w.join(b);
+    // Tiles taller than 720p covers (a large screen in Face to Face).
+    w.layout(a, b, 1000);
+    w.layout(b, a, 1000);
+    let hd_of = |w: &World, i: usize| {
+        w.events.iter().rev().find_map(|e| match e {
+            MediaEvent::Publish { pid, hd, .. } if *pid == w.clients[i].pid => Some(*hd),
+            _ => None,
+        })
+    };
+    let mut k = 0u64;
+    let mut send = |w: &mut World, who: &[usize], secs: u64| {
+        w.run_for(Duration::from_secs(secs), Duration::from_millis(33), |w| {
+            for &i in who {
+                w.write_audio(i, k, -20);
+                for rid in ["q", "h", "f"] {
+                    w.write_layer(i, rid, k, k.is_multiple_of(30));
+                }
+                drain_client(&mut w.clients[i], w.now);
+            }
+            k += 1;
+        });
+    };
+    // A clean link: after 15 good seconds with the top layers flowing, both sides are padded and the
+    // estimates show room for HD.
+    let mut on_after = None;
+    for s in 1..=30 {
+        send(&mut w, &[a, b], 1);
+        if hd_of(&w, a) == Some(true) && hd_of(&w, b) == Some(true) {
+            on_after = Some(s);
+            break;
+        }
+    }
+    let ests = (w.sfu.estimate_of(&w.clients[a].pid), w.sfu.estimate_of(&w.clients[b].pid));
+    assert!(on_after.is_some_and(|s| s >= 15), "HD after 15 to 30 s ({on_after:?}); estimates {ests:?}");
+    let top = w.events.iter().rev().find_map(|e| match e {
+        MediaEvent::Publish { pid, layers, .. } if *pid == w.clients[a].pid => {
+            layers.iter().find(|l| l.rid == "f").map(|l| l.max_bitrate)
+        }
+        _ => None,
+    });
+    assert_eq!(top, Some(3_000_000));
+    // A third participant: both go back to 720p at the next check.
+    let c = w.add_client_with(2, 2, true);
+    w.connect();
+    w.join(c);
+    send(&mut w, &[a, b, c], 2);
+    assert_eq!((hd_of(&w, a), hd_of(&w, b)), (Some(false), Some(false)));
+}
+
+#[test]
+fn a_call_of_two_with_tiles_720p_covers_stays_at_720p() {
+    let mut w = World::new();
+    let a = w.add_client_with(0, 2, true);
+    let b = w.add_client_with(1, 2, true);
+    w.connect();
+    w.join(a);
+    w.join(b);
+    w.layout(a, b, 720);
+    w.layout(b, a, 720);
+    let mut k = 0u64;
+    w.run_for(Duration::from_secs(30), Duration::from_millis(33), |w| {
+        for i in [a, b] {
+            w.write_audio(i, k, -20);
+            for rid in ["q", "h", "f"] {
+                w.write_layer(i, rid, k, k.is_multiple_of(30));
+            }
+        }
+        k += 1;
+    });
+    assert_eq!(w.sfu.layers_of(&w.clients[b].pid)[0].0, Some(2), "the top layer flows");
+    assert!(!w.events.iter().any(|e| matches!(e, MediaEvent::Publish { hd: true, .. })), "no HD for a 720-pixel tile");
 }
 
 #[test]

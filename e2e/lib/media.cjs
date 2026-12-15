@@ -14,7 +14,7 @@ async function fromPid(page, pid) {
     const mids = d.mids[slot[0]];
     if (!mids) return null;
     const st = await window.__wtgCall.stats();
-    const out = { slot: slot[0], audioPackets: 0, audioEnergy: 0, concealed: 0, samples: 0, videoFrames: 0, videoWidth: 0, jitterBufferMs: null };
+    const out = { slot: slot[0], audioPackets: 0, audioEnergy: 0, concealed: 0, samples: 0, videoFrames: 0, videoWidth: 0, videoHeight: 0, videoBytes: 0, jitterBufferMs: null };
     for (const r of st) {
       if (r.type !== 'inbound-rtp') continue;
       if (r.kind === 'audio' && r.mid === mids[0]) {
@@ -22,7 +22,7 @@ async function fromPid(page, pid) {
         out.concealed = r.concealedSamples || 0; out.samples = r.totalSamplesReceived || 0;
         if (r.jitterBufferEmittedCount) out.jitterBufferMs = 1000 * r.jitterBufferDelay / r.jitterBufferEmittedCount;
       }
-      if (r.kind === 'video' && r.mid === mids[1]) { out.videoFrames = r.framesDecoded || 0; out.videoWidth = r.frameWidth || 0; }
+      if (r.kind === 'video' && r.mid === mids[1]) { out.videoFrames = r.framesDecoded || 0; out.videoWidth = r.frameWidth || 0; out.videoHeight = r.frameHeight || 0; out.videoBytes = r.bytesReceived || 0; }
     }
     return out;
   }, pid);

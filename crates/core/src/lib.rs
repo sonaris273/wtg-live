@@ -310,6 +310,8 @@ pub enum Command {
     /// Simulcast layers to send (from the server's `publish`).
     PcPublish {
         layers: Vec<LayerCtl>,
+        /// Send the top layer at 1080p (spec 9.4, HD mode).
+        hd: bool,
     },
     /// Uplink parameters from the quality controller.
     PcSendParams {

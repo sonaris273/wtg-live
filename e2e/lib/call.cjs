@@ -3,8 +3,8 @@
 const { waitFor, sleep } = require('./harness.cjs');
 
 /** A fresh participant: own browser context (own storage), page with logs collected. */
-async function participant(browser, name, { init } = {}) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+async function participant(browser, name, { init, viewport = { width: 1280, height: 720 }, scale } = {}) {
+  const ctx = await browser.newContext({ viewport, ...(scale ? { deviceScaleFactor: scale } : {}) });
   if (init) await ctx.addInitScript(init);
   const page = await ctx.newPage();
   const logs = [];
@@ -19,7 +19,7 @@ async function participant(browser, name, { init } = {}) {
  * Client warnings that point at a bug rather than at the impairment a test applies: a failed sender
  * parameter change, a failed encoding setup. (Offer or answer failures during an outage are expected.)
  */
-const UNEXPECTED = [/\[peer\] setParameters/, /\[peer\] camera encodings/];
+const UNEXPECTED = [/\[peer\] setParameters/, /\[peer\] camera encodings/, /\[peer\] hd capture/, /\[ns\] /];
 const unexpectedWarnings = people => people.flatMap(p => p.logs.filter(l => UNEXPECTED.some(r => r.test(l))));
 
 const click = (page, sel) => page.evaluate(s => { const el = document.querySelector(s); if (!el) throw new Error('missing ' + s); el.click(); }, sel);

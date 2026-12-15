@@ -29,6 +29,12 @@ const LAYERS = [
   { rid: 'f', scaleResolutionDownBy: 1, maxBitrate: 1_700_000, maxFramerate: 30 },
 ] as const;
 const layerOf = (rid?: string) => LAYERS.find(l => l.rid === rid);
+/** The engine's top uplink step allows every layer at its maximum: then the server's caps apply alone. */
+const LAYERS_SUM = LAYERS.reduce((n, l) => n + l.maxBitrate, 0);
+/** HD mode (spec 9.4, a call of two): capture 1920x1080, the top layer up to the server's cap, the lower
+ * layers scaled further so they keep their 360p and 180p. */
+let hd = false;
+const HD_SCALE = 1.5;
 let local: { audio: MediaStreamTrack | null; video: MediaStreamTrack | null } = { audio: null, video: null };
 let statsT = 0;
 let joinAt = 0;
@@ -52,6 +58,7 @@ function input(i: Parameters<Shell['handle']>[0]): void { shell?.handle(i); }
 function create(iceServers: RTCIceServer[], simulcast: boolean): void {
   close();
   published = null;
+  setHd(false);
   counters.creates++;
   const p = new RTCPeerConnection({ iceServers, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
   pc = p;
@@ -175,9 +182,13 @@ function applyParams(): void {
     // A simulcast layer is on only if the server needs it; the engine's caps apply to every layer.
     const layer = layerOf(e.rid), want = e.rid ? published?.get(e.rid) : undefined;
     e.active = active && (params ? params.video : true) && (want ? want.active : true);
+    if (layer) e.scaleResolutionDownBy = layer.scaleResolutionDownBy === 1 ? 1 : layer.scaleResolutionDownBy * (hd ? HD_SCALE : 1);
     const cap = want?.maxBitrate || layer?.maxBitrate;
     if (params) {
-      e.maxBitrate = cap ? Math.min(cap, params.maxBitrate) : params.maxBitrate;
+      // In HD mode the top layer's cap (3 Mbit/s) is above the engine's top step, which only means
+      // "unconstrained"; any lower step still caps it.
+      const free = hd && params.maxBitrate >= LAYERS_SUM;
+      e.maxBitrate = cap ? (free ? cap : Math.min(cap, params.maxBitrate)) : params.maxBitrate;
       e.maxFramerate = Math.min(params.maxFps, layer?.maxFramerate ?? params.maxFps);
     }
   });
@@ -313,7 +324,7 @@ export const peer = {
       case 'pc_jitter_target':
         for (const s of slots) { try { (s.a.receiver as RTCRtpReceiver & { jitterBufferTarget?: number }).jitterBufferTarget = c.ms; } catch { /* unsupported */ } }
         break;
-      case 'pc_publish': publish(c.layers); break;
+      case 'pc_publish': publish(c.layers, c.hd); break;
       case 'slots': setSlots(c.map); break;
       case 'speakers': speakers(c.list); break;
       default: break;
@@ -322,6 +333,7 @@ export const peer = {
   /** New own tracks (device switch, blank placeholder): swapped without renegotiation (spec 10.3). */
   tracks(audio: MediaStreamTrack | null, video: MediaStreamTrack | null): void {
     local = { audio, video };
+    if (hd) void capture(video);
     if (tx) {
       void tx.a.sender.replaceTrack(audio).catch(() => {});
       void tx.v.sender.replaceTrack(video).catch(() => {});
@@ -334,7 +346,7 @@ export const peer = {
   },
   debug(): unknown {
     return {
-      state: pc?.connectionState ?? 'none', gen, slots: slots.length, published: published ? [...published.values()] : null, mids: slots.map(x => [x.a.mid, x.v.mid]), map: [...slotMap.entries()], active, joinMs, fromJoinedMs,
+      state: pc?.connectionState ?? 'none', gen, hd, capture: local.video ? [local.video.getSettings().width, local.video.getSettings().height, local.video.readyState, local.video === tx?.v.sender.track] : null, slots: slots.length, published: published ? [...published.values()] : null, mids: slots.map(x => [x.a.mid, x.v.mid]), map: [...slotMap.entries()], active, joinMs, fromJoinedMs,
       counters: { ...counters }, last,
     };
   },
@@ -351,7 +363,21 @@ export const peer = {
 };
 
 /** The server's simulcast layer choice (spec 9.4): unused layers pause, the uplink goes to the rest. */
-function publish(layers: LayerCtl[]): void {
+function publish(layers: LayerCtl[], on: boolean): void {
   published = new Map(layers.map(l => [l.rid, l]));
+  setHd(on);
   applyParams();
+}
+
+/** Switches the camera's capture between 1080p (HD mode) and 720p. */
+function setHd(on: boolean): void {
+  if (on === hd) return;
+  hd = on;
+  void capture(local.video);
+}
+
+async function capture(t: MediaStreamTrack | null): Promise<void> {
+  if (!t || t.kind !== 'video' || !(t.getSettings().deviceId)) return;
+  const [w, h] = hd ? [1920, 1080] : [1280, 720];
+  try { await t.applyConstraints({ ...t.getConstraints(), width: { ideal: w }, height: { ideal: h } }); } catch (e) { console.warn('[peer] hd capture', e); }
 }

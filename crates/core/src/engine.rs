@@ -886,9 +886,9 @@ impl Engine {
                     self.out.push(Command::Speakers { list });
                 }
             }
-            ServerMsg::Publish { layers } => {
+            ServerMsg::Publish { layers, hd } => {
                 if self.pc {
-                    self.out.push(Command::PcPublish { layers });
+                    self.out.push(Command::PcPublish { layers, hd });
                 }
             }
             ServerMsg::Conn { pid, state } => {

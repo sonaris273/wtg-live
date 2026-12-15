@@ -49,6 +49,8 @@ export function buildSend(): void {
   if (at) { at.enabled = M.mic; if ('contentHint' in at) at.contentHint = 'speech'; }
   M.video = vt || M.bv || (M.bv = blankVideo());
   M.audio = at || M.ba || (M.ba = blankAudio());
+  if (at && nsOn()) void filtered(at);
+  else { nsState = 'off'; nsStop(); }
   M.self = vt ? new MediaStream([vt]) : null;
   const svid = $<HTMLVideoElement>('#svid');
   svid.srcObject = M.self; if (M.self) svid.play().catch(() => {});
@@ -65,7 +67,8 @@ export async function getMedia(): Promise<MediaResult> {
   const camId = store.get('camId', ''), micId = store.get('micId', '');
   const v: MediaTrackConstraints = { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30, max: 30 } };
   if (camId) v.deviceId = { ideal: camId }; else v.facingMode = 'user';
-  const a: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+  // With the stronger filter on, the browser's own suppressor is off: ours replaces it (spec 10.4).
+  const a: MediaTrackConstraints = { echoCancellation: true, noiseSuppression: !nsOn(), autoGainControl: true, channelCount: 1 };
   if (micId) a.deviceId = { ideal: micId };
   stopReal();
   let s: MediaStream | null = null, err = 'fail';
@@ -124,5 +127,59 @@ if (navigator.mediaDevices && 'ondevicechange' in navigator.mediaDevices) {
   navigator.mediaDevices.addEventListener('devicechange', () => { if (M.real) void fillDevices(); });
 }
 
+/* ---------- Stronger noise filter (spec 10.4): RNNoise on the microphone's frames, off by default ---------- */
+// The WASM module (wtg-dsp) and the worker load only when the filter is switched on. The worker gets the
+// compiled module and the microphone's frames (MediaStreamTrackProcessor), and writes the filtered frames
+// into a new track (MediaStreamTrackGenerator); deviation 24. Browsers without these (Firefox, Safari)
+// do not show the toggle.
+export const nsSupported = typeof window !== 'undefined' && 'MediaStreamTrackProcessor' in window && 'MediaStreamTrackGenerator' in window;
+export const nsOn = (): boolean => nsSupported && store.get<boolean>('ns', false) === true;
+let nsModule: Promise<WebAssembly.Module> | null = null;
+let nsPipe: { worker: Worker; out: MediaStreamTrack } | null = null;
+/** For tests and the overlay: whether the microphone currently goes through the filter. */
+export let nsState: 'off' | 'on' | 'failed' | 'bypass' = 'off';
+type TrackProcessor = { readable: ReadableStream };
+type TrackGenerator = MediaStreamTrack & { writable: WritableStream };
+const W = window as unknown as {
+  MediaStreamTrackProcessor: new (o: { track: MediaStreamTrack }) => TrackProcessor;
+  MediaStreamTrackGenerator: new (o: { kind: string }) => TrackGenerator;
+};
+function nsStop(): void {
+  if (!nsPipe) return;
+  nsPipe.worker.terminate();
+  nsPipe.out.stop();
+  nsPipe = null;
+}
+async function filtered(raw: MediaStreamTrack): Promise<void> {
+  try {
+    nsModule ??= WebAssembly.compileStreaming(fetch('/wasm/wtg_dsp.wasm'));
+    const module = await nsModule;
+    if (M.real?.getAudioTracks()[0] !== raw) return; // replaced meanwhile
+    nsStop();
+    const proc = new W.MediaStreamTrackProcessor({ track: raw });
+    const out = new W.MediaStreamTrackGenerator({ kind: 'audio' });
+    const worker = new Worker('/worklets/ns-worker.js');
+    worker.onmessage = e => { if (e.data?.bypass || e.data?.error) { nsState = 'bypass'; console.warn('[ns] filter bypassed', e.data); } };
+    worker.postMessage({ module, readable: proc.readable, writable: out.writable }, [proc.readable as unknown as Transferable, out.writable as unknown as Transferable]);
+    nsPipe = { worker, out };
+    if ('contentHint' in out) out.contentHint = 'speech';
+    // Muting still acts on the microphone track; the filtered track follows it.
+    M.audio = out;
+    nsState = 'on';
+    if (deviceHooks.tracks) deviceHooks.tracks();
+  } catch (e) {
+    nsState = 'failed';
+    console.warn('[ns] stronger filter unavailable', e);
+  }
+}
+export async function setNs(on: boolean): Promise<void> {
+  store.set('ns', on);
+  await getMedia();
+}
+
 $<HTMLSelectElement>('#scam').onchange = e => { store.set('camId', (e.target as HTMLSelectElement).value); void getMedia(); };
 $<HTMLSelectElement>('#smic').onchange = e => { store.set('micId', (e.target as HTMLSelectElement).value); void getMedia(); };
+const nsBox = $<HTMLInputElement>('#sns');
+nsBox.checked = nsOn();
+$('#setup .s-ns').hidden = !nsSupported;
+nsBox.onchange = () => void setNs(nsBox.checked);
