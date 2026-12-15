@@ -648,3 +648,113 @@ Where the chip still lies on slide content: at 1440x900 it overlaps the stage's 
 960x600 the bottom-left 28 px (empty on the tested slides); at 800x450 the stage fills the window and the
 compact chip lies on the start of slide 16's footer line ("Einmalig · Kein Abo · Alles drin"), which the
 control bar covers there anyway.
+
+## Videos over the slides, no camera rail (deviation 28, 2026-12-15)
+
+Owner: during the slides there is no camera rail. The stage keeps its size without a call. The other
+person's video lies in the slide's free "video spot", and the own picture is a small circle at the
+bottom left. On tight (full) slides the presenter sees and moves or resizes his own silhouette ("So
+sieht dich der Kunde"), and the customer's screen follows. Details: `docs/SPEC.md` deviation 28, and
+`docs/PROTOCOL.md` "Video place on tight slides".
+
+Done and verified:
+- Wire, server and engine:
+  - `place` is presenter-only and feature-gated.
+  - It is kept per slide for the call and goes out in `joined.places`.
+  - It is cleared at call end; a guest's `place` gets `unauthorized`.
+  - Deck `spot` with bounds.
+  - Unit tests: `place_is_bounded_and_round_trips` (proto),
+    `place_is_host_only_kept_per_slide_in_snapshot_and_reset_with_the_call` (room),
+    `host_sends_place_only_when_admitted_and_the_server_knows_it_guests_follow_it` (core), and
+    `decks_are_bounded` (server: valid and invalid spots, unknown field, old deck without spots).
+  - `cargo test --workspace`: 145 passed, 0 failed.
+  - `cargo test -p wtg-core --features ts`: 45 passed (engine-types.ts regenerated).
+- `e2e/spots.test.cjs` (5 tests, each run in the full suite twice):
+  - Test 1:
+    - The stage has the same size with and without a call, panel open and minimised.
+    - The customer is in the spot on the presenter page and the presenter in the spot on the guest page.
+    - The own picture is bottom left.
+    - With reduced motion, only opacity transitions.
+  - Test 2, slide change 1 → 2:
+    - 713 px in 533 ms over 19 frames; peak 3.64 px/ms against an average of 1.34.
+    - The same element throughout, and `currentTime` advances.
+    - Mid-glide luminance 82 (sd 38): no black frame.
+    - Layer: a 400 px spot gets 360p; a 150 px spot gets 180p.
+  - Test 3, Face to Face ↔ slides, both directions as a glide:
+    - Peak 4.06 and 4.00 px/ms.
+    - It ends 0.0 px from the spot.
+    - Camera off shows the initial in the spot; camera on brings the picture back.
+  - Test 4, price slide with 4 and 5 rows:
+    - The spot covers no card, row, heading or text line at host 1440x900, 960x600 and 860x600, and at
+      guest 1920x1080, 1280x720 and 800x450.
+    - For the host, the own picture, the customer tile, the chip and the control bar do not overlap.
+    - The bar stays in one row.
+  - Test 5, tight slides:
+    - Default place, hint once, the guest page has no silhouette.
+    - A drag is sent throttled (3–30 messages).
+    - The guest ends at the same slide-relative place and size within 6 slide px (presenter
+      (1190, 454, 151), guest (1190, 454, 152)), and glides there.
+    - The customer tile and the silhouette move independently; moving the tile sends nothing.
+    - Size is clamped at 120 and 640 and at the edges, and never lies under the bar.
+    - Leave and return, late joiner, guest reload and host reload keep the place.
+    - Reset by double click and Escape.
+    - A new call starts at the default.
+    - Normal slides: a drag changes nothing and sends nothing.
+- `e2e/admin.test.cjs` "video spot":
+  - Move, resize, the edge clamp, "Automatisch" and keys.
+  - The tight switch is saved in the deck version.
+  - The server refuses out-of-bounds spots with 400.
+  - A presentation started afterwards uses the new spot.
+  - A replaced picture gets a detected spot.
+- `e2e/offer.test.cjs`: the former rail test now asserts the stage is as wide as without a call.
+  `visual.test.cjs` parity (no call) passes.
+- Full suite: `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test` gave 47/47 and 47/47 in
+  two runs in a row.
+- `cargo fmt --all --check` and `cargo clippy --workspace --all-targets -- -D warnings` are clean.
+- `cd web && npm run build`: JS before call is 73.4 kB gz (budget 120); WASM is 115.5 kB gz (budget 150).
+- `npm test`: 5/5.
+- Built-in spots:
+  - `e2e/tools/find-spots.cjs` ran the detector on all 19 slides; every slide was looked at.
+  - 10 slides were corrected by hand: 3, 4, 5, 6, 7, 8, 9, 15, 16, 17.
+  - 10 slides are tight: 2, 3, 4, 6, 7, 8, 9, 12, 15, 16.
+  - The smallest spot is 150 px, on slide 7.
+- Fixed on the way:
+  - The own picture stayed black when the own person was added by a later roster update: the stream
+    was never attached.
+  - The control bar wrapped its labels beside the open panel at 860 px; the labels now hide below 940 px
+    there.
+
+Test fixes made during the two full runs (not weakened; each still asserts the same end state):
+- control scenario 2: the host's roster is awaited, because it can arrive just after the guest is in
+  the call. Failure seen once: "actual: [ 'Tim' ], expected: [ 'Lena', 'Tim' ]".
+- spots:
+  - The rAF sampler uses the frame timestamp instead of `performance.now()`; a late callback made a
+    normal step look like a jump. Failure seen once: "no jump (largest step 232.65… of 712.96…, peak
+    9.79… vs average 1.32… px/ms)".
+  - The glide time is measured up to 95 % of the way.
+  - The F2F test now waits for the presenter's morph to end before pressing `b` again: the page
+    ignores the key while busy, as the prototype does. Failure seen: "timeout waiting for guest back on
+    the slides".
+- One run before these fixes failed media scenario 3 with "video from … stalled: 260 -> 264", under the
+  load of the full suite. It passed 3/3 when run alone, and in both final full runs. In that scenario
+  the calls are in Face to Face, so the circles do not set the tile size.
+
+Done but not verified by a test:
+- The glide when the panel opens or closes. The code re-renders on resize and on the panel's class
+  change; this was only seen in screenshots of the open and minimised states.
+- Whether the silhouette is understood the first time. It is judged from screenshots only; no user
+  has tried it.
+
+Known limits:
+- On tight slides, with the window too small for room below or above the slide, the customer tile and
+  the own picture lie on the slide's bottom-left corner. With the panel minimised at 1440x900 this
+  covers the start of slide 16's footer line; the card and the rows stay clear.
+- At the far right edge the silhouette's label is clipped by the window.
+
+Screenshots (looked at): `/tmp/claude-0/s/088984215908/scratchpad/video-spot/`:
+- `set/`: seller at 1440x900 on slides 1, 3, 5, 7, 12, 16 and 19; minimised panel; 960x600 and 860x600;
+  guest views.
+- `shots/`: hint, silhouette at default, moved, large and small with the matching guest views, the
+  dragged customer tile, camera off, and the price slide at 800x450.
+- `admin/`: the Video-Platz editor.
+- `contact-final.jpg` and `spots-auto-vs-hand.tsv`: all 19 spots, auto against hand.

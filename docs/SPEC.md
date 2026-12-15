@@ -1045,3 +1045,53 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     videos (they can be moved, renamed, deleted or replaced by a picture). The server checks the magic
     bytes and the size the image header declares; it does not decode or re-encode images. Thumbnails show
     a slide's first picture. The e2e visual parity runs on the built-in deck (an empty deck directory).
+28. **Videos over the slides: no camera rail during the slides** (owner's request; changes the in-call
+    layout of 13 and deviation 26). In a call the stage keeps exactly its size without a call (with and
+    without the offer panel); there is no camera rail any more.
+    *Layout:* the other person's video is a circle in the slide's "video spot", the largest area without
+    information. The own picture is a small circle at the bottom left (56–104 px, 13 % of the stage
+    height): below the slide when the window has room there, otherwise on the slide's bottom-left corner,
+    always above the chip and off the control bar. The camera button still switches it; camera off shows
+    the initial, as before. Further people are small circles beside the own picture.
+    *Mirror decision:* the guest page shows the presenter in the spot, always; the presenter page shows the
+    customer in the spot, and with several customers the one who spoke last (held 2.5 s). Face to Face
+    keeps its layout; between Face to Face and the slides every video glides between its card and its
+    circle.
+    *Spot data:* each slide has an optional `spot` (`x`, `y` = centre, `d` = diameter in 1920x1080 slide
+    pixels; `tight` = the slide has no real free area). The format is additive: a deck without spots gets
+    a fallback (top right, 240 px, tight). The server checks only the bounds (diameter 120–900, the circle
+    inside the slide). The built-in spots (`web/src/ui/spots.ts`) were found by the detector
+    (`web/src/ui/spot-detect.ts`: edge density on a 240x135 grid, the own picture's corner and the bottom
+    bar reserved, distance transform) run by `e2e/tools/find-spots.cjs`, then checked slide by slide;
+    10 of 19 were corrected by hand where the result touched text, numbers or a face. On the price slide
+    the spot covers neither the card nor the rows (tested with 4 and 5 rows). Tight slides: 2, 3, 4, 6, 7,
+    8, 9, 12, 15, 16; the smallest spot is 150 px (slide 7, between headline and logo).
+    *Admin:* every slide has a "Video-Platz" (drag, size handle, arrow keys, "Automatisch") and a switch
+    "Wenig Platz: Video im Call verschiebbar" (= `tight`); upload, replace and a new crop run the detector
+    in the browser. Saved with the deck version.
+    *Movement:* videos glide (0.55 s, eased) on a slide change, between Face to Face and the slides and when
+    the panel opens or closes; the video element is never re-created and keeps playing. With reduced
+    motion only a short fade. The layer request follows the circle's size (a 400 px spot gets 360p, a
+    150 px spot 180p).
+    *Tight slides, presenter page only:* the presenter sees his own picture, translucent in a shimmering
+    outline labelled "So sieht dich der Kunde", exactly where and as large as the customer sees him. He
+    drags it (and resizes it with the handle, 120–640 px, kept inside the slide and off the control bar);
+    the customer's screen follows (message `place`, see `docs/PROTOCOL.md`). Double click or Escape
+    puts it back to the slide's spot on both screens. The hint ("Verschiebbar" and a small nudge) shows once
+    per tight slide per call and not after the first drag. The customer's own tile waits beside the own
+    picture (below the slide if there is room, else in the band above the slide if there is room, else on
+    the slide's bottom-left corner); the presenter may drag it for his own view only (nothing is sent).
+    Normal slides have no outline, nothing can be dragged there, and nothing is sent. The guest page has no
+    outline and no handles.
+    *Wire:* `place` (presenter only, admitted, feature-gated by `place` in `welcome.features`): slide index
+    and centre/size or `null` (back to the spot). The server checks only the bounds; it cannot cheaply know
+    which slides are tight (the deck is a file the server does not interpret per slide in the room), so the
+    client sends it only for tight slides. A guest's `place` is answered with `unauthorized`. The places are
+    kept per slide for the call, sent in `joined.places` to late joiners and reloads, and cleared when the
+    call ends. While dragging the presenter sends at most about 16 updates per second plus the final value;
+    receivers glide to each.
+    *Consequences:* the e2e visual parity (no call) is unaffected. The earlier rail tests now assert the
+    stage size with a call is the size without one. On a tight slide the customer's tile and the own
+    picture can lie on the slide's bottom-left corner when the window has no room below or above the slide
+    (with the panel minimised at 1440x900 they cover the start of slide 16's footer line, not the card or
+    the rows).

@@ -4,7 +4,8 @@
 import './admin.css';
 import { de } from '../i18n/de';
 import { BUILTIN, BUILTIN_ID } from '../ui/builtin';
-import type { Edit, Layer, Slide } from '../ui/types';
+import { clampSpot, detectSpot, FALLBACK, GRID_H, GRID_W, type Rect } from '../ui/spot-detect';
+import type { Edit, Layer, Slide, Spot } from '../ui/types';
 import { esc, mk } from '../ui/util';
 import { decode, openCrop, type Place } from './crop';
 
@@ -222,7 +223,100 @@ function renderActions(): void {
       ${btn('earlier', a.earlier, sel === 0)}${btn('later', a.later, sel === slides.length - 1)}
       ${btn('delete', a.del, price || last, 'danger')}
     </div>
-    ${price ? `<p class="ad-why">${esc(a.priceLocked)}</p>` : last ? `<p class="ad-why">${esc(a.lastSlide)}</p>` : hasVideo(s) ? `<p class="ad-why">${esc(a.videoNote)}</p>` : ''}`;
+    ${price ? `<p class="ad-why">${esc(a.priceLocked)}</p>` : last ? `<p class="ad-why">${esc(a.lastSlide)}</p>` : hasVideo(s) ? `<p class="ad-why">${esc(a.videoNote)}</p>` : ''}
+    <div class="ad-spot">
+      <div class="ad-sprev"><img src="${esc(thumb(s))}" alt="" draggable="false"><div class="ad-sc" tabindex="0" role="slider" aria-label="${esc(a.spotAria)}"><i class="ad-sz"></i></div></div>
+      <div class="ad-sinfo"><h3>${esc(a.spot)}</h3><p class="ad-why">${esc(a.spotLead)}</p>
+        <div class="ad-btns">${btn('spot-auto', a.spotAuto)}</div>
+        <label class="ad-tight"><input type="checkbox" data-act="spot-tight"${spotOfSlide(s).tight ? ' checked' : ''}> <span>${esc(a.spotTight)}</span></label>
+        <p class="ad-why sm">${esc(a.spotTightHelp)}</p>
+      </div>
+    </div>`;
+  wireSpot(box, sel);
+}
+
+/* ---------- Video spot (deviation 28) ---------- */
+const spotOfSlide = (s: DSlide): Spot => s.spot ?? FALLBACK;
+/** Shows the spot on the preview (percent of the slide, so it scales with the preview). */
+function placeSpot(c: HTMLElement, sp: Spot): void {
+  c.style.left = ((sp.x - sp.d / 2) / 1920 * 100).toFixed(3) + '%';
+  c.style.top = ((sp.y - sp.d / 2) / 1080 * 100).toFixed(3) + '%';
+  c.style.width = (sp.d / 1920 * 100).toFixed(3) + '%';
+  c.classList.toggle('tight', !!sp.tight);
+}
+function setSpot(i: number, sp: Spot): void {
+  const s = slides[i];
+  if (!s) return;
+  const next = slides.slice();
+  next[i] = { ...s, spot: clampSpot(sp) };
+  change(next, i);
+}
+function wireSpot(box: HTMLElement, i: number): void {
+  const s = slides[i];
+  const c = box.querySelector<HTMLElement>('.ad-sc'), pv = box.querySelector<HTMLElement>('.ad-sprev');
+  if (!s || !c || !pv) return;
+  let sp = { ...spotOfSlide(s) };
+  placeSpot(c, sp);
+  let d: { x0: number; y0: number; s0: Spot; size: boolean; id: number } | null = null;
+  c.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    c.setPointerCapture(e.pointerId);
+    d = { x0: e.clientX, y0: e.clientY, s0: { ...sp }, size: (e.target as Element).classList.contains('ad-sz'), id: e.pointerId };
+    c.classList.add('drag');
+  });
+  c.addEventListener('pointermove', e => {
+    if (!d || e.pointerId !== d.id) return;
+    const k = 1920 / pv.getBoundingClientRect().width;
+    if (d.size) {
+      const b = pv.getBoundingClientRect();
+      const cx = b.left + d.s0.x / k, cy = b.top + d.s0.y / k;
+      sp = clampSpot({ ...d.s0, d: 2 * Math.hypot(e.clientX - cx, e.clientY - cy) * k });
+    } else sp = clampSpot({ ...d.s0, x: d.s0.x + (e.clientX - d.x0) * k, y: d.s0.y + (e.clientY - d.y0) * k });
+    placeSpot(c, sp);
+  });
+  const end = (e: PointerEvent) => {
+    if (!d || e.pointerId !== d.id) return;
+    d = null; c.classList.remove('drag');
+    const was = spotOfSlide(s);
+    if (sp.x !== was.x || sp.y !== was.y || sp.d !== was.d || !s.spot) setSpot(i, sp);
+  };
+  c.addEventListener('pointerup', end);
+  c.addEventListener('pointercancel', end);
+  c.addEventListener('keydown', e => {
+    const step = e.shiftKey ? 80 : 20;
+    const m: Record<string, [number, number, number]> = { ArrowLeft: [-step, 0, 0], ArrowRight: [step, 0, 0], ArrowUp: [0, -step, 0], ArrowDown: [0, step, 0], '+': [0, 0, 20], '=': [0, 0, 20], '-': [0, 0, -20] };
+    const v = m[e.key];
+    if (!v) return;
+    e.preventDefault();
+    setSpot(i, { ...sp, x: sp.x + v[0], y: sp.y + v[1], d: sp.d + v[2] });
+    root.querySelector<HTMLElement>('.ad-sc')?.focus();
+  });
+}
+/** Finds the spot of a slide image (the same detection as e2e/tools/find-spots.cjs). */
+async function detect(src: Blob | string, busy: Rect[] = []): Promise<Spot> {
+  const blob = typeof src === 'string' ? await (await fetch(src)).blob() : src;
+  const bmp = await createImageBitmap(blob);
+  const cv = document.createElement('canvas');
+  cv.width = GRID_W; cv.height = GRID_H;
+  const g = cv.getContext('2d');
+  if (!g) return FALLBACK;
+  g.drawImage(bmp, 0, 0, GRID_W, GRID_H);
+  return detectSpot(g.getImageData(0, 0, GRID_W, GRID_H).data, busy);
+}
+/** "Automatisch": a built-in slide gets its checked spot back; any other is detected from its image. */
+async function autoSpot(i: number): Promise<void> {
+  const s = slides[i];
+  if (!s) return;
+  const src = s.layers[0]?.type === 'img' ? s.layers[0].src : '';
+  const b = BUILTIN.find(x => x.spot && ((x.kind === 'price' && s.kind === 'price') || (x.layers[0]?.type === 'img' && x.layers[0].src === src)));
+  let sp: Spot;
+  if (b?.spot) sp = b.spot;
+  else {
+    const busy = s.layers.filter(l => l.type === 'video').map(l => ({ x: l.x, y: l.y, w: l.w, h: l.h }));
+    try { sp = await detect(thumb(s), busy); } catch { sp = FALLBACK; }
+  }
+  setSpot(i, sp);
 }
 
 /* ---------- Interaction ---------- */
@@ -265,6 +359,13 @@ async function action(k: string): Promise<void> {
     case 'recrop': await recrop(i); break;
     case 'rename': await rename(i); break;
     case 'delete': await remove(i); break;
+    case 'spot-auto': await autoSpot(i); focusAct('spot-auto'); break;
+    case 'spot-tight': {
+      const box = root.querySelector<HTMLInputElement>('[data-act="spot-tight"]');
+      if (s) setSpot(i, { ...spotOfSlide(s), tight: !!box?.checked });
+      root.querySelector<HTMLElement>('[data-act="spot-tight"]')?.focus();
+      break;
+    }
   }
 }
 const focusAct = (k: string) => root.querySelector<HTMLButtonElement>(`[data-act="${k}"]:not(:disabled)`)?.focus();
@@ -309,13 +410,16 @@ async function fromFile(f: File, at: { insert: number } | { replace: number }): 
   }
   toast(a.saving, 1500);
   const edit: Edit = { orig, ...res.edit };
+  // The video spot of the new picture, found automatically; the admin can move it afterwards.
+  let spot: Spot;
+  try { spot = await detect(res.blob); } catch { spot = FALLBACK; }
   const next = slides.slice();
   if ('insert' in at) {
-    next.splice(at.insert, 0, { title: a.newTitle, layers: [fullImg(src)], edit });
+    next.splice(at.insert, 0, { title: a.newTitle, layers: [fullImg(src)], edit, spot });
     change(next, at.insert);
   } else {
     const old = next[at.replace] as DSlide;
-    next[at.replace] = { title: old.title, layers: [fullImg(src)], edit };
+    next[at.replace] = { title: old.title, layers: [fullImg(src)], edit, spot };
     change(next, at.replace);
   }
 }
@@ -331,7 +435,9 @@ async function recrop(i: number): Promise<void> {
   let src: string;
   try { src = await upload(res.blob, 'slide'); } catch { toast(a.uploadFailed, 5000); return; }
   const next = slides.slice();
-  next[i] = { ...s, layers: [fullImg(src)], edit: { orig: s.edit.orig, ...res.edit } };
+  let spot: Spot;
+  try { spot = await detect(res.blob); } catch { spot = FALLBACK; }
+  next[i] = { ...s, layers: [fullImg(src)], edit: { orig: s.edit.orig, ...res.edit }, spot };
   change(next, i);
 }
 
@@ -474,12 +580,12 @@ function wireDrop(grid: HTMLElement): void {
 }
 
 /** For tests: what the editor holds. */
-interface AdminState { base: string; n: number; saving: boolean; dirty: boolean; failed: boolean; titles: string[]; kinds: (string | null)[]; srcs: string[]; edits: (Edit | null)[] }
+interface AdminState { base: string; n: number; saving: boolean; dirty: boolean; failed: boolean; titles: string[]; kinds: (string | null)[]; srcs: string[]; edits: (Edit | null)[]; spots: (Spot | null)[] }
 declare global { interface Window { __wtgAdmin: { state: () => AdminState } } }
 window.__wtgAdmin = {
   state: () => ({
     base, n: slides.length, saving, dirty, failed, titles: slides.map(s => s.title), kinds: slides.map(s => s.kind ?? null),
-    srcs: slides.map(thumb), edits: slides.map(s => s.edit ?? null),
+    srcs: slides.map(thumb), edits: slides.map(s => s.edit ?? null), spots: slides.map(s => s.spot ?? null),
   }),
 };
 

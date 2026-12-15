@@ -207,34 +207,69 @@ body.guest #b-prev,body.guest #count,body.guest #b-next,body.guest #ctl .sep,bod
 @keyframes sure{30%{transform:translateX(-3px)}60%{transform:translateX(3px)}}
 @media (max-width:640px){#ctl .callbtn b{display:none}}
 
-/* Folien rücken zur Seite, daneben die Kameras als Kreise */
-body.incall{--rail:clamp(120px,15vw,250px);--railh:clamp(110px,20vh,190px)}
-body.incall #deck{padding-right:var(--rail)}
-body.incall #stage{width:min(calc(100vw - var(--rail) - 2vw),177.778vh)}
-#people{position:fixed;z-index:15;right:0;top:0;bottom:0;width:var(--rail);display:none;flex-direction:column;align-items:center;
-  justify-content:center;gap:2.4vh;pointer-events:none;opacity:1;transition:opacity .45s ease}
-body.incall:not(.f2fv) #people{display:flex}
-body.morph #people{opacity:0;transition:none}
-.pb{position:relative;flex:none;width:min(calc(var(--rail) - 34px),22vh);aspect-ratio:1;border-radius:50%;overflow:hidden;background:#2a1844;
-  box-shadow:0 0 0 2px rgba(255,240,210,.8),0 12px 30px rgba(0,0,0,.45);transition:box-shadow .2s ease}
-.pb.me{width:min(calc(var(--rail) - 70px),15vh)}
+/* Im Call bleiben die Folien so groß wie ohne Call; die Videos liegen auf der Folie (deviation 28, over.ts) */
+#people{position:fixed;inset:0;z-index:15;pointer-events:none;display:none}
+#people.on{display:block}
+.pb{position:absolute;left:0;top:0;width:0;height:0;border-radius:50%;overflow:hidden;background:#2a1844;pointer-events:auto;
+  box-shadow:0 0 0 2px rgba(255,240,210,.8),0 12px 30px rgba(0,0,0,.45);opacity:1;
+  transition:transform .55s cubic-bezier(.45,0,.2,1),width .55s cubic-bezier(.45,0,.2,1),height .55s cubic-bezier(.45,0,.2,1),opacity .3s ease,box-shadow .2s ease}
+.pb.follow{transition-duration:.14s,.14s,.14s,.3s,.2s;transition-timing-function:linear}
+.pb.gone{opacity:0;pointer-events:none}
+.pb.now,body.relayout .pb,.pb.drag{transition:none!important}
+.pb.movable{cursor:grab}
+.pb.movable:hover,.pb.movable.drag{opacity:.45}
+.pb.movable.drag{cursor:grabbing;box-shadow:0 0 0 2px rgba(255,240,210,.9),0 22px 50px rgba(0,0,0,.5)}
+.pb.movable:focus-visible{outline:3px solid var(--sun);outline-offset:3px}
 .pb video{width:100%;height:100%;object-fit:cover}
 .pb .nm{position:absolute;left:50%;bottom:7%;transform:translateX(-50%);max-width:86%;padding:2px 9px;border-radius:99px;background:rgba(12,8,24,.66);
   font-size:12px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.pb .mut{position:absolute;top:8%;left:50%;transform:translateX(-50%);display:none;width:24px;height:24px;border-radius:50%;background:#e5484d;padding:4px}
+.pb.me .nm{display:none}
+.pb .mut{position:absolute;top:8%;left:50%;transform:translateX(-50%);display:none;width:22px;height:22px;border-radius:50%;background:#e5484d;padding:4px}
 .pb.micoff .mut{display:block}
 .mut svg{width:100%;height:100%;fill:none;stroke:#fff;stroke-width:2.2;stroke-linecap:round}
 .pb.talk,.pc.talk{box-shadow:0 0 0 3px var(--sun),0 0 34px rgba(255,190,90,.55)}
 .av{position:absolute;inset:0;display:none;place-items:center;background:radial-gradient(circle at 50% 30%,#ffb05a,#fc7465 46%,#4a1b4f 100%)}
 .av span{font-weight:800;font-size:clamp(28px,7vmin,120px);color:#fff;text-shadow:0 4px 20px rgba(60,10,40,.35)}
-.pb .av span{font-size:clamp(22px,5vh,46px)}
+.pb .av span{font-size:clamp(18px,4vh,46px)}
 .camoff .av{display:grid}
 .me video{transform:scaleX(-1)}
-@media (max-aspect-ratio:1/1){
-  body.incall #deck{padding:0 0 var(--railh) 0}
-  body.incall #stage{width:min(100vw,calc((100vh - var(--railh)) * 1.7778))}
-  #people{top:auto;left:0;width:auto;height:var(--railh);flex-direction:row;gap:4vw}
-  .pb{width:calc(var(--railh) - 34px)}.pb.me{width:calc(var(--railh) - 64px)}
+/* The presenter's silhouette on tight slides: where the customer sees him (deviation 28) */
+#me-place{position:fixed;left:0;top:0;z-index:16;width:0;height:0;border-radius:50%;cursor:grab;touch-action:none;outline:none;
+  transition:transform .55s cubic-bezier(.45,0,.2,1),width .55s cubic-bezier(.45,0,.2,1),height .55s cubic-bezier(.45,0,.2,1)}
+#me-place[hidden]{display:none}
+#me-place.now,body.relayout #me-place,#me-place.drag{transition:none!important}
+#me-place.drag{cursor:grabbing}
+#me-place .mp-pic{position:absolute;inset:0;border-radius:50%;overflow:hidden;opacity:.4;transition:opacity .25s ease}
+#me-place.over .mp-pic{opacity:0}
+#me-place:hover .mp-pic,#me-place.drag .mp-pic{opacity:.5}
+#me-place.over:hover .mp-pic,#me-place.over.drag .mp-pic{opacity:0}
+#me-place .mp-pic video{width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#me-place .mp-ring{position:absolute;inset:-3px;border-radius:50%;pointer-events:none;
+  background:conic-gradient(from var(--a,0deg),#ffd36b,rgba(255,211,107,.15) 25%,#ff8a5c 50%,rgba(255,138,92,.15) 75%,#ffd36b);
+  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));
+  mask:radial-gradient(farthest-side,transparent calc(100% - 4px),#000 calc(100% - 3px));
+  animation:mp-spin 3.2s linear infinite;filter:drop-shadow(0 0 6px rgba(255,190,90,.7))}
+@property --a{syntax:'<angle>';inherits:false;initial-value:0deg}
+@keyframes mp-spin{to{--a:360deg}}
+#me-place .mp-lbl{position:absolute;left:50%;bottom:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;padding:4px 11px;border-radius:99px;
+  background:rgba(20,10,36,.82);color:#ffe2a8;font-size:13px;font-weight:700;box-shadow:0 0 0 1.5px rgba(255,211,107,.7);pointer-events:none}
+#me-place .mp-grip{position:absolute;left:50%;top:50%;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;display:grid;place-items:center;
+  background:rgba(20,10,36,.7);box-shadow:0 0 0 1.5px rgba(255,211,107,.8);opacity:.85;pointer-events:none}
+#me-place .mp-grip svg{width:20px;height:20px;fill:none;stroke:#ffe2a8;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#me-place .mp-size{position:absolute;left:85.36%;top:85.36%;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;cursor:nwse-resize;
+  background:#ffd36b;box-shadow:0 0 0 2px rgba(20,10,36,.85),0 2px 8px rgba(0,0,0,.4);opacity:0;transition:opacity .2s ease}
+#me-place:hover .mp-size,#me-place:focus-visible .mp-size,#me-place.drag .mp-size,#me-place.hint .mp-size{opacity:1}
+#me-place:focus-visible .mp-ring{inset:-6px}
+#me-place .mp-hint{position:absolute;left:50%;top:calc(100% + 8px);transform:translateX(-50%);white-space:nowrap;padding:3px 10px;border-radius:99px;
+  background:#ffd36b;color:#2a1240;font-size:12px;font-weight:800;opacity:0;pointer-events:none}
+#me-place.hint .mp-hint{animation:mp-hint 2.6s ease both}
+#me-place.hint{animation:mp-nudge 1.1s ease .25s 1}
+@keyframes mp-hint{0%{opacity:0}12%,75%{opacity:1}100%{opacity:0}}
+@keyframes mp-nudge{0%,100%{translate:0 0}30%{translate:10px 0}60%{translate:-6px 0}80%{translate:3px 0}}
+@media (prefers-reduced-motion:reduce){
+  .pb,#me-place{transition:opacity .2s ease!important}
+  #me-place.hint{animation:none}
+  #me-place .mp-ring{animation:none}
 }
 
 /* Face to Face im Call: große Karten vor dem Sonnenuntergang */
@@ -374,7 +409,6 @@ body.ui #callbar,#callbar.wait{opacity:1}
 body.offer{--offer:clamp(240px,19.5vw,300px)}
 body.offer #deck{padding-left:var(--offer)}
 body.offer #stage{width:min(calc(100vw - var(--offer)),177.778vh)}
-body.offer.incall #stage{width:min(calc(100vw - var(--offer) - var(--rail) - 2vw),177.778vh)}
 body.offer #f2f{left:var(--offer)}
 body.offer #f2f .cam{right:3vw;width:min(calc((100vw - var(--offer)) * .52),92vh)}
 body.offer #f2f.withcam .say{left:4vw;max-width:calc((100vw - var(--offer)) * .36)}
@@ -384,13 +418,11 @@ body.offer #f2f .say h1{font-size:clamp(40px,calc((100vw - var(--offer)) * .092)
 body.offer.incall #f2f .say h1{font-size:clamp(26px,calc((100vw - var(--offer)) * .037),74px)}
 body.offer.incall #f2f .say{max-width:calc((100vw - var(--offer)) * .6)}
 body.offer #ctl{left:calc(50% + var(--offer) / 2);width:max-content;max-width:calc(100vw - var(--offer) - 16px)}
+/* Beside the open panel on a narrow window the bar in a call keeps one row: icons only (titles stay). */
+@media (max-width:940px){body.offer.incall #ctl .main b,body.offer.incall #ctl .callbtn b{display:none}body.offer.incall #ctl .main,body.offer.incall #ctl .callbtn{padding:0 12px}}
 body.offer #progress{left:var(--offer)}
 body.offer #callbar{left:calc(var(--offer) + 16px);max-width:calc(100vw - var(--offer) - 32px)}
 body.offer #overlay{left:calc(var(--offer) + 16px)}
-@media (max-aspect-ratio:1/1){
-  body.offer.incall #stage{width:min(calc(100vw - var(--offer)),calc((100vh - var(--railh)) * 1.7778))}
-  body.offer #people{left:var(--offer)}
-}
 
 #offer{position:fixed;left:0;top:0;bottom:0;z-index:45;width:var(--offer);display:flex;flex-direction:column;
   background:#1b1032;box-shadow:1px 0 0 rgba(255,255,255,.1),12px 0 40px rgba(0,0,0,.25);font-size:13px;line-height:1.35;

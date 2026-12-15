@@ -60,6 +60,8 @@ test('scenario 2: deny, the guest sees the message and can knock again', async (
   await C.waitPhase(guest.page, 'knocking');
   await C.answerKnock(host, 'Lena', true);
   await C.waitPhase(guest.page, 'in_call');
+  // The host's roster update can arrive a moment after the guest is in the call.
+  await waitFor(async () => (await C.rosterNames(host.page)).length === 2, { timeout: 3000, what: 'host roster has the guest' });
   assert.deepStrictEqual(await C.rosterNames(host.page), ['Lena', 'Tim']);
   assert.deepStrictEqual(await C.rosterNames(guest.page), ['Lena', 'Tim']);
   await waitFor(() => host.page.evaluate(n => document.querySelector('#callbar span').textContent.includes(n), 'Lena'), { what: 'call bar names the guest' });

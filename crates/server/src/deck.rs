@@ -87,6 +87,32 @@ pub struct Edit {
     pub cy: f64,
 }
 
+/// Where the other person's video sits on this slide during a call (deviation 28): centre and diameter in
+/// slide pixels; `tight` marks a slide without a real free area (the presenter may move his video there).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Spot {
+    pub x: u32,
+    pub y: u32,
+    pub d: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tight: bool,
+}
+
+/// Smallest and largest spot diameter, slide pixels.
+pub const SPOT_MIN_D: u32 = 120;
+pub const SPOT_MAX_D: u32 = 900;
+
+impl Spot {
+    pub fn valid(&self) -> bool {
+        (SPOT_MIN_D..=SPOT_MAX_D).contains(&self.d)
+            && 2 * self.x >= self.d
+            && 2 * self.x + self.d <= 2 * SLIDE_W
+            && 2 * self.y >= self.d
+            && 2 * self.y + self.d <= 2 * SLIDE_H
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Slide {
@@ -97,6 +123,9 @@ pub struct Slide {
     pub layers: Vec<Layer>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub edit: Option<Edit>,
+    /// The video spot (deviation 28); absent: the page's fallback place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spot: Option<Spot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -287,6 +316,9 @@ impl Store {
                     return Err(format!("slide {n}: layer"));
                 }
             }
+            if s.spot.is_some_and(|p| !p.valid()) {
+                return Err(format!("slide {n}: spot"));
+            }
             if let Some(e) = &s.edit {
                 let ok = self.media_exists(&e.orig)
                     && (e.mode == "fill" || e.mode == "fit")
@@ -447,7 +479,7 @@ mod tests {
     }
 
     fn slide(title: &str, src: &str) -> Slide {
-        Slide { title: title.into(), kind: None, layers: vec![img(src)], edit: None }
+        Slide { title: title.into(), kind: None, layers: vec![img(src)], edit: None, spot: None }
     }
 
     /// A minimal PNG header of the given size (enough for `sniff`).
@@ -519,6 +551,32 @@ mod tests {
             crop: Crop { x: 0.0, y: 0.0, w: 1.0, h: 1.0 },
         }];
         assert!(s.validate(&[nan]).is_err());
+        // Video spots (deviation 28): inside the slide, size bounded; `tight` optional; additive.
+        let mut v = slide("A", "/folien/s01.webp");
+        for ok in [(1500, 400, 300, false), (60, 60, 120, true), (450, 450, 900, false), (1470, 630, 900, true)] {
+            v.spot = Some(Spot { x: ok.0, y: ok.1, d: ok.2, tight: ok.3 });
+            assert!(s.validate(&[v.clone()]).is_ok(), "{ok:?}");
+        }
+        for bad in
+            [(59, 400, 120), (1861, 400, 120), (900, 59, 120), (900, 1021, 120), (900, 500, 119), (900, 500, 901)]
+        {
+            v.spot = Some(Spot { x: bad.0, y: bad.1, d: bad.2, tight: false });
+            assert!(s.validate(&[v.clone()]).is_err(), "{bad:?}");
+        }
+        let j: Slide = serde_json::from_str(
+            r#"{"title":"A","layers":[{"type":"img","src":"/folien/s01.webp","x":0,"y":0,"w":1920,"h":1080,"crop":{"x":0,"y":0,"w":1920,"h":1080}}],"spot":{"x":1500,"y":400,"d":300,"tight":true}}"#,
+        )
+        .unwrap();
+        assert_eq!(j.spot, Some(Spot { x: 1500, y: 400, d: 300, tight: true }));
+        assert!(
+            serde_json::from_str::<Slide>(r#"{"title":"A","layers":[],"spot":{"x":1,"y":1,"d":1,"z":1}}"#).is_err()
+        );
+        let old: Slide = serde_json::from_str(
+            r#"{"title":"A","layers":[{"type":"img","src":"/folien/s01.webp","x":0,"y":0,"w":1920,"h":1080,"crop":{"x":0,"y":0,"w":1920,"h":1080}}]}"#,
+        )
+        .unwrap();
+        assert_eq!(old.spot, None, "a deck saved before spots still loads");
+        assert!(!serde_json::to_string(&old).unwrap().contains("spot"));
         // Uploaded media count only once they exist here.
         let src = s.put_media(&png(1920, 1080), true).unwrap();
         assert!(s.validate(&[slide("A", &src)]).is_ok());

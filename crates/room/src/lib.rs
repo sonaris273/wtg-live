@@ -240,6 +240,8 @@ struct Room {
     price: Option<Price>,
     /// The deck version the call is pinned to: the starting host's (deviation 27). `None` without a call.
     deck: Option<String>,
+    /// The presenter's moved video places in this call, by slide (deviation 28). Cleared when it ends.
+    places: BTreeMap<u32, Place>,
     members: BTreeMap<Pid, Participant>,
     last_activity: u64,
     empty_since: Option<u64>,
@@ -515,6 +517,22 @@ impl Server {
                 room.price = Some(price);
                 self.broadcast(&room_id, ServerMsg::Price { price });
             }
+            ClientMsg::Place { slide, at } => {
+                // Bounds are checked by the parser. Whether the slide is a tight one is not known here (the
+                // built-in deck lives in the web bundle), so any slide is accepted; the page sends only for
+                // tight slides.
+                if role != Role::Host || status != Status::Admitted {
+                    return self.nonfatal(conn, ErrorCode::Unauthorized, None);
+                }
+                let before = match at {
+                    Some(p) => room.places.insert(slide, p),
+                    None => room.places.remove(&slide),
+                };
+                if before == at {
+                    return;
+                }
+                self.broadcast_except(&room_id, &pid, ServerMsg::Place { slide, at });
+            }
         }
     }
 
@@ -572,6 +590,7 @@ impl Server {
                     presentation: Presentation::default(),
                     price: None,
                     deck: None,
+                    places: BTreeMap::new(),
                     members: BTreeMap::new(),
                     last_activity: now.mono_ms,
                     empty_since: None,
@@ -688,7 +707,7 @@ impl Server {
                 limits: Limits { max_participants, media: self.cfg.media },
                 room: room_id.clone(),
                 epoch: self.cfg.epoch.clone(),
-                features: vec!["price".into()],
+                features: vec!["price".into(), "place".into()],
             },
         );
         if was_present {
@@ -881,6 +900,7 @@ impl Server {
             session,
             price: room.price,
             deck: room.deck.clone(),
+            places: room.places.iter().map(|(slide, at)| SlidePlace { slide: *slide, at: *at }).collect(),
         };
         self.send(conn, msg);
     }
@@ -890,6 +910,20 @@ impl Server {
         room.rev += 1;
         let msg = ServerMsg::Roster { rev: room.rev, joined, left, updated };
         self.broadcast(room_id, msg);
+    }
+
+    /// Sends to every admitted participant with a socket except `skip`.
+    fn broadcast_except(&mut self, room_id: &RoomId, skip: &Pid, msg: ServerMsg) {
+        let Some(room) = self.rooms.get(room_id) else { return };
+        let conns: Vec<ConnId> = room
+            .members
+            .values()
+            .filter(|p| p.status == Status::Admitted && &p.pid != skip)
+            .filter_map(|p| p.conn)
+            .collect();
+        for c in conns {
+            self.send(c, msg.clone());
+        }
     }
 
     /// Sends to every admitted participant with a socket.
@@ -929,6 +963,7 @@ impl Server {
         room.presentation = Presentation::default();
         room.price = None;
         room.deck = None;
+        room.places.clear();
         let mut sends = vec![];
         let mut guests = vec![];
         for p in room.members.values_mut().filter(|p| p.status == Status::Admitted) {

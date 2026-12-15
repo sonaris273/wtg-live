@@ -42,17 +42,18 @@ error code is missing here.
 | `ping` | `ts` | client clock in ms |
 | `name` | `name` | display name change |
 | `price` | `price: {total, offer, monthly, listMonthly, months, aprTenths, why?}` | host only, admitted; the offer price on the price slide (see "Offer price" below). Sent only to servers whose `welcome.features` contains `price` |
+| `place` | `slide`, `at?: {x, y, d}` | host only, admitted; where the host's own video sits on the others' screens on a tight slide, without `at` back to the default (see "Video place" below). Sent only to servers whose `welcome.features` contains `place` |
 
 ## Server → client
 
 | `t` | Fields | Notes |
 |-----|--------|-------|
-| `welcome` | `pid`, `session`, `role`, `iceServers`, `serverTime`, `limits{maxParticipants, media}`, `room`, `epoch`, `features?` | first answer to `hello`; `epoch` identifies the server process: a client that sees a new epoch rebuilds its media transport; `features`: optional protocol features this server understands (currently `price`), absent on older servers |
+| `welcome` | `pid`, `session`, `role`, `iceServers`, `serverTime`, `limits{maxParticipants, media}`, `room`, `epoch`, `features?` | first answer to `hello`; `epoch` identifies the server process: a client that sees a new epoch rebuilds its media transport; `features`: optional protocol features this server understands (currently `price` and `place`), absent on older servers |
 | `waiting` | `hostOnline` | the guest is in the green room or has knocked |
 | `knock` | `pid`, `name` | to the host: someone wants in |
 | `knock_gone` | `pid` | to the host: the knock card can go |
 | `denied` | — | to the guest; the socket stays open so the guest can knock again |
-| `joined` | `rev`, `call`, `roster[]`, `presentation`, `slots[]`, `session`, `price?`, `deck?` | full snapshot; also on resume and after `sync`; `price` only once the host has set one in this call; `deck`: the deck version the call is pinned to |
+| `joined` | `rev`, `call`, `roster[]`, `presentation`, `slots[]`, `session`, `price?`, `deck?`, `places?` | full snapshot; also on resume and after `sync`; `price` only once the host has set one in this call; `deck`: the deck version the call is pinned to; `places`: `[{slide, at}]`, the host's moved video places in this call, absent when none |
 | `roster` | `rev`, `joined[]`, `left[{pid, reason}]`, `updated[]` | delta; members are `{pid, name, role, mic, cam, conn}` |
 | `slots` | `rev`, `map: [{slot, pid}]` | per receiver: which participant is on which receive slot; full map, not a delta |
 | `answer` | `sdp`, `gen` | SDP answer from the SFU |
@@ -66,6 +67,7 @@ error code is missing here.
 | `pong` | `ts`, `serverTime` | echo of `ping.ts`; used for the clock offset |
 | `quality` | `list: [{pid, s, layer, est}]` | host only, every 5 s, for the presenter overlay (Shift+D) |
 | `price` | `price: {total, offer, monthly, listMonthly, months, aprTenths, why?}` | to everyone in the call when the host changes the offer price; no `rev` |
+| `place` | `slide`, `at?: {x, y, d}` | to everyone in the call except the host when the host moves or resizes his video on a tight slide; without `at`: back to the slide's default place; no `rev` (see "Video place" below) |
 
 ## Offer price (additive, deviation 26)
 
@@ -95,6 +97,25 @@ Compatibility: `price` carries no `rev`, so an older client that ignores the unk
 revision gap; it ignores the unknown `joined.price` and `welcome.features` fields. A newer client sends
 `price` only when `welcome.features` contains `price`, so an older server never sees it (it would answer
 `bad_message`, and repeated bad messages close the socket).
+
+## Video place on tight slides (additive, deviation 28)
+
+During the slides the other person's video lies on the slide, at the slide's "video spot" (deck data,
+`spot`). On slides marked `tight` (too little free space) the presenter sees where the others see him, as
+a translucent outline, and can move and resize it; `place` carries the result to everyone else.
+
+- `at` is `{x, y, d}`: the centre and the diameter of the circle in slide pixels (1920x1080, integers),
+  so every screen size shows it at the same slide-relative place. `d` is 120..=640; the circle must lie
+  inside the slide (`d/2 <= x <= 1920 - d/2`, `d/2 <= y <= 1080 - d/2`); `slide` is below 1000. A message
+  outside these bounds is `bad_message`; from a guest (or a host not admitted) it is `unauthorized`.
+- The server does not check that the slide is tight: the built-in deck, and so its spots, live in the web
+  bundle and the server cannot know them cheaply. The page sends `place` only for tight slides.
+- The server keeps the last place per slide for the call (a missing `at` removes it), sends a change to
+  everyone admitted except the host, and lists all of them in `joined.places` (late joiners, reloads of
+  guests and of the host). They are cleared when the call ends and never stored on disk.
+- The page sends at most about 16 per second while the presenter drags or resizes, plus the final value
+  on release; receivers glide between updates. A client sends `place` only if `welcome.features` lists
+  `place`; older servers and clients are unaffected.
 
 ## Deck versions and the admin API (additive, deviation 27)
 

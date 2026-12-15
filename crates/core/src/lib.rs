@@ -17,7 +17,8 @@ pub use quality::Grade;
 
 use serde::{Deserialize, Serialize};
 use wtg_proto::{
-    How, IceServer, LayerCtl, Member, Mode, Pid, Price, QualityRow, Role, SlotBinding, Speaker, StatsSample, Tile,
+    How, IceServer, LayerCtl, Member, Mode, Pid, Place, Price, QualityRow, Role, SlotBinding, Speaker, StatsSample,
+    Tile,
 };
 
 /// Reconnect backoff bounds (spec 12.2).
@@ -85,6 +86,11 @@ pub enum Input {
     /// Host: the offer price changed (only the computed figures, deviation 26).
     Price {
         price: Price,
+    },
+    /// Host: his video's place on the others' screens on a tight slide (deviation 28); `None`: the default.
+    Place {
+        slide: u32,
+        at: Option<Place>,
     },
     Layout {
         tiles: Vec<Tile>,
@@ -279,6 +285,15 @@ pub enum Command {
     Price {
         price: Option<Price>,
     },
+    /// Every moved place of this call (deviation 28), on entering it; slides not listed use their default.
+    Places {
+        list: Vec<wtg_proto::SlidePlace>,
+    },
+    /// The presenter moved his video on a tight slide (guests); `None`: back to the slide's default.
+    Place {
+        slide: u32,
+        at: Option<Place>,
+    },
     /// The call is pinned to another deck version than this page shows (deviation 27): load that one.
     Deck {
         deck: String,
@@ -371,6 +386,8 @@ pub fn typescript() -> String {
         <wtg_proto::LayerCtl as TS>::decl(&cfg),
         <wtg_proto::QualityRow as TS>::decl(&cfg),
         <wtg_proto::Price as TS>::decl(&cfg),
+        <wtg_proto::Place as TS>::decl(&cfg),
+        <wtg_proto::SlidePlace as TS>::decl(&cfg),
         <wtg_proto::PriceWhy as TS>::decl(&cfg),
         <wtg_proto::Levels as TS>::decl(&cfg),
         <wtg_proto::Amounts as TS>::decl(&cfg),

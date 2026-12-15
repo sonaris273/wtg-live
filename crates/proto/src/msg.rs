@@ -185,6 +185,13 @@ pub enum ClientMsg {
     Price {
         price: Price,
     },
+    /// Host: where his own video sits on the others' screens on a tight slide (deviation 28); without
+    /// `at`, back to the slide's default place.
+    Place {
+        slide: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<Place>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -325,6 +332,48 @@ impl Price {
     }
 }
 
+/// Smallest diameter of the presenter's video place on a slide, in slide pixels (1920x1080).
+pub const PLACE_MIN_D: u32 = 120;
+/// Largest diameter of the presenter's video place on a slide, in slide pixels.
+pub const PLACE_MAX_D: u32 = 640;
+/// Slide size the place is measured in.
+pub const SLIDE_W: u32 = 1920;
+pub const SLIDE_H: u32 = 1080;
+
+/// Where the presenter's video sits on the others' screens on a tight slide (deviation 28): centre and
+/// diameter in slide pixels (1920x1080), so every screen size shows it at the same slide-relative spot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Place {
+    pub x: u32,
+    pub y: u32,
+    pub d: u32,
+}
+
+impl Place {
+    /// The circle lies inside the slide and its size is within the documented bounds.
+    pub fn valid(&self) -> bool {
+        (PLACE_MIN_D..=PLACE_MAX_D).contains(&self.d)
+            && 2 * self.x >= self.d
+            && 2 * self.x + self.d <= 2 * SLIDE_W
+            && 2 * self.y >= self.d
+            && 2 * self.y + self.d <= 2 * SLIDE_H
+    }
+}
+
+/// A moved place of one slide, as carried in `joined`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct SlidePlace {
+    pub slide: u32,
+    pub at: Place,
+}
+
+/// Most slides a deck may have (the server's deck limit); a place for a higher index is refused.
+pub const MAX_PLACE_SLIDE: u32 = 1000;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -393,6 +442,9 @@ pub enum ServerMsg {
         /// The deck version this call is pinned to (deviation 27), absent when unknown.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         deck: Option<String>,
+        /// The presenter's moved video places in this call (deviation 28), by slide; absent when none.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        places: Vec<SlidePlace>,
     },
     Roster {
         rev: u64,
@@ -453,6 +505,13 @@ pub enum ServerMsg {
     Price {
         price: Price,
     },
+    /// The presenter moved or resized his video on a tight slide (deviation 28); without `at`, back to the
+    /// slide's default place. No `rev`, like `price`.
+    Place {
+        slide: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<Place>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -494,6 +553,7 @@ pub const CLIENT_TYPES: &[&str] = &[
     "ping",
     "name",
     "price",
+    "place",
 ];
 /// Every server message type, for the protocol document check.
 pub const SERVER_TYPES: &[&str] = &[
@@ -516,6 +576,7 @@ pub const SERVER_TYPES: &[&str] = &[
     "pong",
     "quality",
     "price",
+    "place",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -564,6 +625,7 @@ fn validate(m: &ClientMsg) -> Result<(), ParseError> {
         ClientMsg::Ping { ts } => ts.is_finite(),
         ClientMsg::Name { name } => name.len() <= 400,
         ClientMsg::Price { price } => price.valid(),
+        ClientMsg::Place { slide, at } => *slide < MAX_PLACE_SLIDE && at.is_none_or(|p| p.valid()),
         ClientMsg::Stats { s } => [&s.cand, &s.relay, &s.qlr, &s.grade_up, &s.grade_down, &s.browser]
             .iter()
             .all(|f| f.as_ref().is_none_or(|v| v.len() <= 16)),
@@ -682,6 +744,36 @@ mod tests {
         let s = ServerMsg::Price { price }.to_json();
         assert!(s.starts_with(r#"{"t":"price","price":{"total":119900"#), "{s}");
         assert_eq!(ServerMsg::Price { price }.rev(), None);
+    }
+
+    #[test]
+    fn place_is_bounded_and_round_trips() {
+        let m = parse_client(r#"{"t":"place","slide":4,"at":{"x":1500,"y":400,"d":300}}"#).unwrap();
+        assert_eq!(m, ClientMsg::Place { slide: 4, at: Some(Place { x: 1500, y: 400, d: 300 }) });
+        assert_eq!(parse_client(r#"{"t":"place","slide":4}"#).unwrap(), ClientMsg::Place { slide: 4, at: None });
+        // On the edges: still inside.
+        for ok in [(60, 60, 120), (1860, 1020, 120), (320, 320, 640), (1600, 760, 640)] {
+            assert!(Place { x: ok.0, y: ok.1, d: ok.2 }.valid(), "{ok:?}");
+        }
+        for bad in [
+            r#"{"t":"place","slide":4,"at":{"x":59,"y":400,"d":120}}"#,
+            r#"{"t":"place","slide":4,"at":{"x":1861,"y":400,"d":120}}"#,
+            r#"{"t":"place","slide":4,"at":{"x":900,"y":59,"d":120}}"#,
+            r#"{"t":"place","slide":4,"at":{"x":900,"y":1021,"d":120}}"#,
+            r#"{"t":"place","slide":4,"at":{"x":900,"y":500,"d":119}}"#,
+            r#"{"t":"place","slide":4,"at":{"x":900,"y":500,"d":641}}"#,
+            r#"{"t":"place","slide":1000,"at":{"x":900,"y":500,"d":300}}"#,
+            r#"{"t":"place","slide":4,"at":{"x":-5,"y":500,"d":300}}"#,
+            r#"{"t":"place","slide":4,"at":{"x":900.5,"y":500,"d":300}}"#,
+            r#"{"t":"place","slide":4,"at":{"x":900,"y":500}}"#,
+            r#"{"t":"place","at":{"x":900,"y":500,"d":300}}"#,
+        ] {
+            assert_eq!(parse_client(bad), Err(ParseError::Invalid), "{bad}");
+        }
+        let s = ServerMsg::Place { slide: 4, at: Some(Place { x: 1500, y: 400, d: 300 }) }.to_json();
+        assert_eq!(s, r#"{"t":"place","slide":4,"at":{"x":1500,"y":400,"d":300}}"#);
+        assert_eq!(ServerMsg::Place { slide: 4, at: None }.to_json(), r#"{"t":"place","slide":4}"#);
+        assert_eq!(ServerMsg::Place { slide: 4, at: None }.rev(), None);
     }
 
     #[test]

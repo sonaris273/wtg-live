@@ -71,6 +71,8 @@ pub struct Engine {
     price: Option<wtg_proto::Price>,
     /// The server understands `price` (`welcome.features`).
     server_price: bool,
+    /// The server understands `place` (`welcome.features`, deviation 28).
+    server_place: bool,
     mic: bool,
     cam: bool,
     layout: Option<Vec<Tile>>,
@@ -139,6 +141,7 @@ impl Engine {
             presentation: None,
             price: None,
             server_price: false,
+            server_place: false,
             mic: false,
             cam: false,
             layout: None,
@@ -357,6 +360,11 @@ impl Engine {
                 self.price = Some(price);
                 if self.is_host() && self.admitted && self.server_price {
                     self.send(ClientMsg::Price { price });
+                }
+            }
+            Input::Place { slide, at } => {
+                if self.is_host() && self.admitted && self.server_place {
+                    self.send(ClientMsg::Place { slide, at });
                 }
             }
             Input::MediaState { mic, cam } => {
@@ -824,6 +832,7 @@ impl Engine {
                 features,
             } => {
                 self.server_price = features.iter().any(|f| f == "price");
+                self.server_place = features.iter().any(|f| f == "place");
                 self.on_welcome(pid, session, role, ice_servers, limits.media, epoch)
             }
             ServerMsg::Waiting { host_online } => {
@@ -850,8 +859,9 @@ impl Engine {
                 // The server closes this socket; continue in the green room on a new one.
                 self.reopen();
             }
-            ServerMsg::Joined { rev, call: _, roster, presentation, slots, session, price, deck } => {
+            ServerMsg::Joined { rev, call: _, roster, presentation, slots, session, price, deck, places } => {
                 self.on_joined(rev, roster, presentation, slots, session);
+                self.out.push(Command::Places { list: places });
                 // The call shows another deck version than this page (deviation 27): the shell reloads
                 // (after the admitted session above is stored, so the page comes straight back in).
                 let mine = self.cfg.as_ref().map(|c| c.deck.clone()).unwrap_or_default();
@@ -869,6 +879,11 @@ impl Engine {
             ServerMsg::Price { price } => {
                 if self.admitted && !self.is_host() {
                     self.out.push(Command::Price { price: Some(price) });
+                }
+            }
+            ServerMsg::Place { slide, at } => {
+                if self.admitted && !self.is_host() {
+                    self.out.push(Command::Place { slide, at });
                 }
             }
             ServerMsg::Roster { rev, joined, left, updated } => {

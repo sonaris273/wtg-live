@@ -226,6 +226,47 @@ fn guest_applies_presentation_host_keeps_its_own() {
     assert!(!has(&c, |c| matches!(c, Command::Present { .. })));
 }
 
+#[test]
+fn host_sends_place_only_when_admitted_and_the_server_knows_it_guests_follow_it() {
+    let at = Some(wtg_proto::Place { x: 1500, y: 400, d: 300 });
+    // A server without the feature: never sent.
+    let mut h = H::new(false, None, Some("HT"));
+    h.welcome("host", false, false);
+    h.i(Input::Knock);
+    h.joined(1, vec![member(ME, "host", "Tim")]);
+    assert!(sent(&h.i(Input::Place { slide: 4, at })).is_empty(), "older server: no place message");
+
+    let mut h = H::new(false, None, Some("HT"));
+    h.i(Input::Connect);
+    h.i(Input::WsOpened);
+    h.srv(json!({"t":"welcome","pid":ME,"session":tok(false),"role":"host","iceServers":[],"serverTime":5000,
+        "limits":{"maxParticipants":8,"media":false},"room":ROOM,"epoch":"e1","features":["price","place"]}));
+    assert!(sent(&h.i(Input::Place { slide: 4, at })).is_empty(), "not in the call yet");
+    h.i(Input::Knock);
+    let c = h.joined(1, vec![member(ME, "host", "Tim")]);
+    assert!(has(&c, |c| matches!(c, Command::Places { list } if list.is_empty())));
+    let m = sent(&h.i(Input::Place { slide: 4, at }));
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0], json!({"t":"place","slide":4,"at":{"x":1500,"y":400,"d":300}}));
+    assert_eq!(sent(&h.i(Input::Place { slide: 4, at: None }))[0], json!({"t":"place","slide":4}));
+    // A host's snapshot (reload) carries the moved places back to the page.
+    let c = h.srv(json!({"t":"joined","rev":3,"call":"cccccccccccc","roster":[member(ME, "host", "Tim")],
+        "presentation":{"slide":4,"mode":"deck","how":"step","at":123},"slots":[],"session":tok(true),
+        "places":[{"slide":4,"at":{"x":1500,"y":400,"d":300}}]}));
+    assert!(has(&c, |c| matches!(c, Command::Places { list } if list.len() == 1 && list[0].slide == 4)));
+
+    // Guest: follows; cannot send.
+    let mut h = H::new(false, None, None);
+    h.welcome("guest", false, false);
+    h.i(Input::Knock);
+    h.joined(1, vec![member(HOST, "host", "Tim"), member(ME, "guest", "Anna")]);
+    let c = h.srv(json!({"t":"place","slide":4,"at":{"x":1500,"y":400,"d":300}}));
+    assert!(has(&c, |c| matches!(c, Command::Place { slide: 4, at: Some(p) } if p.d == 300)));
+    let c = h.srv(json!({"t":"place","slide":4}));
+    assert!(has(&c, |c| matches!(c, Command::Place { slide: 4, at: None })));
+    assert!(sent(&h.i(Input::Place { slide: 4, at })).is_empty());
+}
+
 fn price(offer: u32) -> wtg_proto::Price {
     wtg_proto::Price { total: 119_900, offer, monthly: 83, list_monthly: 107, months: 12, apr_tenths: 130, why: None }
 }

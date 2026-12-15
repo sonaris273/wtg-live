@@ -9,6 +9,7 @@ import { audioCtx, buildSend, deviceHooks, getMedia, M, mediaError, nsState, sto
 import { loadEngine, Shell } from './engine';
 import type { Banner, Command, KnockCard, Member, QualityRow, View } from './engine-types';
 import { peer } from './peer';
+import * as Over from './over';
 import { computePrice, defaultInput, type PriceFigures } from '../offer/formula';
 import { setPrice } from '../offer/slide';
 import { DECK_ID } from '../ui/deck';
@@ -52,9 +53,9 @@ let startedHere = false;
 /** Presenter: the last offer price from the panel (re-sent to every new engine). */
 let lastPrice: PriceFigures | null = null;
 
-/* ---------- People: big cards in Face to Face, small circles next to the slides ---------- */
+/* ---------- People: big cards in Face to Face, circles over the slides (over.ts, deviation 28) ---------- */
 interface Person {
-  id: string; name: string; self: boolean; mic: boolean; cam: boolean;
+  id: string; name: string; self: boolean; host: boolean; mic: boolean; cam: boolean;
   card: HTMLElement; bub: HTMLElement; audio?: HTMLAudioElement; stream: MediaStream | null;
 }
 const people = new Map<string, Person>();
@@ -69,7 +70,8 @@ function addPerson(id: string, name: string, self: boolean): Person {
   for (const el of [card, bub]) { const m = $('.mut', el); m.innerHTML = MUT; m.title = de.call.micOffTitle; }
   $('.vpause', card).textContent = de.call.videoPaused;
   card.dataset.pid = id; bub.dataset.pid = id;
-  const p: Person = { id, name: '', self, mic: true, cam: true, card, bub, stream: null };
+  const p: Person = { id, name: '', self, host: false, mic: true, cam: true, card, bub, stream: null };
+  bub.style.viewTransitionName = 'wtg-pb-' + id.replace(/[^a-z0-9]/gi, '');
   if (!self) {
     p.audio = document.createElement('audio'); p.audio.autoplay = true; p.audio.setAttribute('playsinline', '');
     p.audio.dataset.pid = id; body.appendChild(p.audio);
@@ -78,7 +80,8 @@ function addPerson(id: string, name: string, self: boolean): Person {
   if (self || !meC) { cams.appendChild(card); rail.appendChild(bub); } else { cams.insertBefore(card, meC); rail.insertBefore(bub, meB); }
   people.set(id, p);
   setName(p, name);
-  if (!self) attach(id, peer.streamOf(id));
+  // The own picture comes from the local camera (a person added by a later roster update needs it too).
+  attach(id, self ? M.self : peer.streamOf(id));
   paint(p); layout();
   return p;
 }
@@ -111,6 +114,7 @@ export function attach(id: string, stream: MediaStream | null): void {
 export function setTalking(id: string, on: boolean): void {
   const p = people.get(id); if (!p) return;
   p.card.classList.toggle('talk', on); p.bub.classList.toggle('talk', on);
+  if (on && !p.self) Over.spoke(id);
 }
 function removePerson(id: string): void {
   const p = people.get(id); if (!p) return;
@@ -122,7 +126,7 @@ function removePerson(id: string): void {
 function refreshSelf(): void {
   const me = V?.pid; const p = me ? people.get(me) : undefined;
   if (p) { attach(p.id, M.self); paint(p); }
-  updateButtons(); A.ui();
+  updateButtons(); A.ui(); Over.render();
 }
 const remotes = () => [...people.values()].filter(p => !p.self);
 /** Largest tiles that fit (prototype algorithm). */
@@ -148,6 +152,7 @@ function layout(): void {
     cams.style.setProperty('--th', Math.max(0, Math.floor(bh) - 1) + 'px');
     cams.style.gap = Math.floor(g) + 'px';
   }
+  Over.render();
   reportLayout();
 }
 addEventListener('resize', layout);
@@ -160,8 +165,11 @@ function reportLayout(): void {
     if (!shell || !A.S.call) return;
     const dpr = devicePixelRatio || 1;
     const tiles = remotes().map(p => {
-      const r = (A.S.mode === 'f2f' ? p.card : p.bub).getBoundingClientRect();
-      return { pid: p.id, w: Math.round(r.width * dpr), h: Math.round(r.height * dpr) };
+      // Over the slides the circle's target size (not a size in the middle of a glide).
+      const d = A.S.mode === 'f2f' ? null : Over.size(p.id);
+      const r = p.card.getBoundingClientRect();
+      const [w, h] = d === null ? [r.width, r.height] : [d, d];
+      return { pid: p.id, w: Math.round(w * dpr), h: Math.round(h * dpr) };
     });
     shell.handle({ type: 'layout', tiles });
   }, 150);
@@ -287,6 +295,8 @@ function onCommand(c: Command): void {
     case 'present': if (ROLE === 'guest') videoAnchor = { i: c.slide, at: Number(c.at) }; present(c.slide, c.mode, c.how); break;
     case 'joined': onJoined(c.first); break;
     case 'price': if (ROLE === 'guest') setPrice(c.price ?? computePrice(defaultInput())); break;
+    case 'places': Over.setPlaces(c.list); break;
+    case 'place': Over.setPlace(c.slide, c.at); break;
     case 'toast': toastKey(c.key, c.name); break;
     case 'quality': quality(c.list); break;
     case 'reload': location.reload(); break;
@@ -334,6 +344,7 @@ function member(m: Member, self: boolean): void {
   const p = addPerson(m.pid, m.name, self);
   setName(p, m.name);
   if (!self) { p.mic = m.mic; p.cam = m.cam; }
+  p.host = m.role === 'host';
   paint(p);
   const badge = self ? '' : m.conn === 'weak' ? de.call.weak : m.conn === 'reconnecting' ? de.call.reconnecting : '';
   for (const el of [p.card, p.bub]) { if (badge) el.dataset.badge = badge; else delete el.dataset.badge; }
@@ -495,6 +506,7 @@ function leaveCallUi(withToast: boolean): void {
   for (const id of [...people.keys()]) removePerson(id);
   stopReal(); buildSend();
   A.S.call = false; body.classList.remove('incall');
+  Over.reset();
   layout(); updateBar(); updateButtons(); A.ui();
   if (withToast) toast(de.toast.ended, 2000);
 }
@@ -524,6 +536,7 @@ addEventListener('pagehide', () => { if (A.S.call) shell?.handle({ type: 'unload
 let turnHint = false;
 function view(): void {
   body.classList.toggle('f2fv', A.S.mode === 'f2f');
+  Over.render();
   if (ROLE === 'guest' && A.S.call && A.S.mode === 'deck' && !turnHint && innerHeight > innerWidth * 1.2) {
     turnHint = true; setTimeout(() => toast(de.toast.turnPhone, 4200), 1200);
   }
@@ -664,6 +677,11 @@ export function init(app: AppApi): void {
   const { hooks } = A;
   if (ROLE === 'guest') { A.S.guest = true; body.classList.add('guest'); }
   deviceHooks.changed = () => { refreshSelf(); };
+  Over.init(A, ROLE, {
+    people: () => [...people.values()],
+    send: (slide, at) => shell?.handle({ type: 'place', slide, at }),
+    selfStream: () => M.self,
+  });
   deviceHooks.tracks = () => peer.tracks(M.audio, M.video);
 
   // Slide changes and Face to Face go to everyone (the server keeps the state, spec 8.4).
@@ -735,7 +753,7 @@ export function init(app: AppApi): void {
   (window as unknown as { __wtgCall: unknown }).__wtgCall = {
     view: () => V, role: ROLE, state: () => ({ i: A.S.i, mode: A.S.mode, busy: A.S.busy, call: A.S.call }), room: () => room, entered: () => enteredCall,
     dropSocket: () => shell?.dropSocket(), log: () => shell?.log ?? [], peer: () => peer.debug(), stats: () => peer.stats(),
-    check: () => checkV, ns: () => nsState, nsTracks: () => [M.real?.getAudioTracks()[0] ?? null, M.audio],
+    check: () => checkV, ns: () => nsState, over: () => Over.debug(), nsTracks: () => [M.real?.getAudioTracks()[0] ?? null, M.audio],
   };
   // The connection check starts once the transport is up, whatever renders next.
   window.setInterval(() => { if (V && !setup.hidden) maybeCheck(V); }, 500);

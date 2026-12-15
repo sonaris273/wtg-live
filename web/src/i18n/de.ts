@@ -111,6 +111,12 @@ export const de = {
     weak: 'Verbindung hakt …',
     reconnecting: 'verbindet sich neu …',
     videoPaused: 'Bild pausiert – schwache Verbindung',
+    // Videos over the slides (deviation 28)
+    placeLabel: 'So sieht dich der Kunde',
+    placeHint: 'Verschiebbar',
+    placeAria: 'Hier sieht dich der Kunde. Ziehen oder Pfeiltasten verschieben, Plus und Minus ändern die Größe, Esc setzt zurück.',
+    placeSize: 'Größe ändern',
+    tileAria: (name: string) => `${name}: ziehen oder Pfeiltasten verschieben, nur bei dir; Esc setzt zurück.`,
     banner: {
       restoring: 'Verbindung wird wiederhergestellt …',
       reconnecting: 'Verbinde neu …',
@@ -322,6 +328,13 @@ export const de = {
     apply: 'Übernehmen',
     keys: 'Pfeiltasten verschieben, + und − zoomen, Enter übernimmt, Esc bricht ab.',
     cropAria: 'Bildausschnitt: mit der Maus ziehen oder mit den Pfeiltasten verschieben',
+    // The video spot (deviation 28)
+    spot: 'Video-Platz',
+    spotLead: 'Hier erscheint im Call dein Gesprächspartner. Zieh den Kreis an eine freie Stelle; der Griff unten rechts ändert die Größe.',
+    spotAuto: 'Automatisch',
+    spotTight: 'Wenig Platz: Video im Call verschiebbar',
+    spotTightHelp: 'Ist die Folie voll, kann der Präsentator sein Video im Call selbst verschieben und kleiner machen.',
+    spotAria: 'Video-Platz: ziehen oder mit den Pfeiltasten verschieben, Plus und Minus ändern die Größe',
   },
 } as const;
 

@@ -345,7 +345,51 @@ fn welcome_announces_the_price_feature() {
         ServerMsg::Welcome { features, .. } => Some(features),
         _ => None,
     });
-    assert_eq!(f, Some(vec!["price".to_string()]));
+    assert_eq!(f, Some(vec!["price".to_string(), "place".to_string()]));
+}
+
+fn joined_places(out: &[Output], conn: ConnId) -> Option<Vec<SlidePlace>> {
+    sent(out, conn).into_iter().find_map(|m| match m {
+        ServerMsg::Joined { places, .. } => Some(places),
+        _ => None,
+    })
+}
+
+#[test]
+fn place_is_host_only_kept_per_slide_in_snapshot_and_reset_with_the_call() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let a = Place { x: 1500, y: 400, d: 300 };
+    let b = Place { x: 300, y: 800, d: 160 };
+    // A guest cannot move it.
+    let out = h.msg(2, ClientMsg::Place { slide: 4, at: Some(a) });
+    assert_eq!(error_code(&out, 2), Some(ErrorCode::Unauthorized));
+    assert!(sent(&out, 1).iter().all(|m| !matches!(m, ServerMsg::Place { .. })));
+    let start = h.log.len();
+    // The host moves it: the guest gets it, the host is not echoed; no rev.
+    let out = h.msg(1, ClientMsg::Place { slide: 4, at: Some(a) });
+    assert_eq!(sent(&out, 2), vec![ServerMsg::Place { slide: 4, at: Some(a) }]);
+    assert!(sent(&out, 1).is_empty());
+    let out = h.msg(1, ClientMsg::Place { slide: 4, at: Some(a) });
+    assert!(sent(&out, 2).is_empty(), "the same place is not re-sent");
+    h.msg(1, ClientMsg::Place { slide: 9, at: Some(b) });
+    assert!(sent(&h.log[start..], 2).iter().all(|m| m.rev().is_none()));
+    // A late joiner gets every moved slide.
+    let out = h.hello(3, &room, "Ben", None);
+    let (bpid, _) = welcome(&out, 3);
+    h.msg(3, ClientMsg::Knock);
+    let out = h.msg(1, ClientMsg::Admit { pid: bpid });
+    assert_eq!(joined_places(&out, 3), Some(vec![SlidePlace { slide: 4, at: a }, SlidePlace { slide: 9, at: b }]));
+    // Back to the default: removed, and broadcast without `at`.
+    let out = h.msg(1, ClientMsg::Place { slide: 9, at: None });
+    assert_eq!(sent(&out, 2), vec![ServerMsg::Place { slide: 9, at: None }]);
+    let out = h.msg(1, ClientMsg::Sync { rev: 0 });
+    assert_eq!(joined_places(&out, 1), Some(vec![SlidePlace { slide: 4, at: a }]), "a host reload keeps it");
+    // A new call starts with every slide at its default place.
+    h.msg(1, ClientMsg::End);
+    let out = h.msg(1, ClientMsg::Knock);
+    assert_eq!(joined_places(&out, 1), Some(vec![]));
 }
 
 #[test]

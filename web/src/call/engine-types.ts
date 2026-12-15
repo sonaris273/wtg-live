@@ -14,7 +14,7 @@ seed: number, red: boolean, simulcast: boolean,
 /**
  * The deck version this page shows (deviation 27); sent in `hello`. Empty: unknown.
  */
-deck: string, } | { "type": "connect" } | { "type": "knock" } | { "type": "admit", pid: Pid, } | { "type": "deny", pid: Pid, } | { "type": "present", slide: number, mode: Mode, how: How, } | { "type": "media_state", mic: boolean, cam: boolean, } | { "type": "name", name: string, } | { "type": "price", price: Price, } | { "type": "layout", tiles: Array<Tile>, } | { "type": "hangup" } | { "type": "unload" } | { "type": "retry" } | { "type": "ws_opened" } | { "type": "ws_message", text: string, } | { "type": "ws_closed" } | { "type": "timer", id: string, } | { "type": "online" } | { "type": "visibility", visible: boolean, } | { "type": "offer_ready", gen: number, sdp: string, } | { "type": "negotiation_failed", gen: number, } | { "type": "pc_state", state: string, } | { "type": "stats", s: StatsSample, local: LocalStats, } | { "type": "first_audio", ms: number, };
+deck: string, } | { "type": "connect" } | { "type": "knock" } | { "type": "admit", pid: Pid, } | { "type": "deny", pid: Pid, } | { "type": "present", slide: number, mode: Mode, how: How, } | { "type": "media_state", mic: boolean, cam: boolean, } | { "type": "name", name: string, } | { "type": "price", price: Price, } | { "type": "place", slide: number, at: Place | null, } | { "type": "layout", tiles: Array<Tile>, } | { "type": "hangup" } | { "type": "unload" } | { "type": "retry" } | { "type": "ws_opened" } | { "type": "ws_message", text: string, } | { "type": "ws_closed" } | { "type": "timer", id: string, } | { "type": "online" } | { "type": "visibility", visible: boolean, } | { "type": "offer_ready", gen: number, sdp: string, } | { "type": "negotiation_failed", gen: number, } | { "type": "pc_state", state: string, } | { "type": "stats", s: StatsSample, local: LocalStats, } | { "type": "first_audio", ms: number, };
 
 export type LocalStats = { 
 /**
@@ -88,7 +88,7 @@ captureHeight: number,
  */
 audioBitrate: number, };
 
-export type Command = { "cmd": "ws_open", url: string, } | { "cmd": "ws_send", text: string, } | { "cmd": "ws_close" } | { "cmd": "set_timer", id: string, ms: number, } | { "cmd": "cancel_timer", id: string, } | { "cmd": "store", key: string, value: string | null, } | { "cmd": "view", view: View, } | { "cmd": "present", slide: number, mode: Mode, how: How, at: bigint, } | { "cmd": "price", price: Price | null, } | { "cmd": "deck", deck: string, } | { "cmd": "joined", first: boolean, } | { "cmd": "toast", key: string, name: string | null, } | { "cmd": "slots", map: Array<SlotBinding>, } | { "cmd": "speakers", list: Array<Speaker>, } | { "cmd": "quality", list: Array<QualityRow>, } | { "cmd": "pc_create", iceServers: Array<IceServer>, red: boolean, simulcast: boolean, } | { "cmd": "pc_offer", gen: number, iceRestart: boolean, slots: number, } | { "cmd": "pc_answer", sdp: string, gen: number, } | { "cmd": "pc_close" } | { "cmd": "pc_send_active", active: boolean, } | { "cmd": "pc_publish", layers: Array<LayerCtl>, 
+export type Command = { "cmd": "ws_open", url: string, } | { "cmd": "ws_send", text: string, } | { "cmd": "ws_close" } | { "cmd": "set_timer", id: string, ms: number, } | { "cmd": "cancel_timer", id: string, } | { "cmd": "store", key: string, value: string | null, } | { "cmd": "view", view: View, } | { "cmd": "present", slide: number, mode: Mode, how: How, at: bigint, } | { "cmd": "price", price: Price | null, } | { "cmd": "places", list: Array<SlidePlace>, } | { "cmd": "place", slide: number, at: Place | null, } | { "cmd": "deck", deck: string, } | { "cmd": "joined", first: boolean, } | { "cmd": "toast", key: string, name: string | null, } | { "cmd": "slots", map: Array<SlotBinding>, } | { "cmd": "speakers", list: Array<Speaker>, } | { "cmd": "quality", list: Array<QualityRow>, } | { "cmd": "pc_create", iceServers: Array<IceServer>, red: boolean, simulcast: boolean, } | { "cmd": "pc_offer", gen: number, iceRestart: boolean, slots: number, } | { "cmd": "pc_answer", sdp: string, gen: number, } | { "cmd": "pc_close" } | { "cmd": "pc_send_active", active: boolean, } | { "cmd": "pc_publish", layers: Array<LayerCtl>, 
 /**
  * Send the top layer at 1080p (spec 9.4, HD mode).
  */
@@ -228,6 +228,10 @@ aprTenths: number,
  * the slide then shows the card without the explanation.
  */
 why?: PriceWhy, };
+
+export type Place = { x: number, y: number, d: number, };
+
+export type SlidePlace = { slide: number, at: Place, };
 
 export type PriceWhy = { 
 /**

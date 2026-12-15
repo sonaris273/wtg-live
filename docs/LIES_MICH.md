@@ -52,6 +52,24 @@ So präsentierst du:
 
 Mit Shift+D siehst du eine kleine Übersicht: wie gut die Verbindung zu jedem Gast ist.
 
+## Wo dein Kunde im Call erscheint
+
+Im Call bleiben die Folien so groß wie ohne Call. Dein Kunde erscheint als runder Kreis direkt auf der
+Folie, an einer freien Stelle, wo nichts Wichtiges steht (dem „Video-Platz“ der Folie). Beim Blättern
+gleitet sein Bild zur freien Stelle der nächsten Folie. Du selbst bist ein kleiner Kreis unten links;
+mit dem Kamera-Knopf schaltest du dein Bild wie gewohnt aus und an. Dein Kunde sieht es genau
+umgekehrt: dich auf dem Video-Platz, sich selbst klein unten links. Sind mehrere Gäste da, bekommt der
+den Platz, der zuletzt gesprochen hat.
+
+**Volle Folien:** Manche Folien haben kaum Platz (zum Beispiel Folie 7 mit den Handys). Dort siehst du
+dich selbst als durchsichtigen, schimmernden Umriss mit „So sieht dich der Kunde“ – genau da und so
+groß, wie dein Kunde dich gerade sieht. Verdeckt dein Bild etwas, das du gerade erklärst, zieh den
+Umriss einfach woanders hin oder mach ihn mit dem kleinen Griff am Rand kleiner. Der Bildschirm deines
+Kunden macht das sofort mit. Doppelklick auf den Umriss (oder die Esc-Taste) stellt ihn zurück. Das
+Bild deines Kunden liegt auf solchen Folien unten links neben deinem; du kannst es für dich allein
+verschieben, beim Kunden ändert sich dadurch nichts. Auf allen anderen Folien bleibt alles fest an
+seinem Platz.
+
 ## Das Angebot links (nur du siehst die Regler)
 
 Links neben den Folien steht eine schmale Leiste „Angebot erstellen“. Dein Gast sieht die Leiste nie,
@@ -116,6 +134,13 @@ Gut zu wissen:
   den Preis live. Die Videofolien behalten ihre Videos; du kannst sie verschieben, umbenennen, löschen
   oder durch ein Bild ersetzen. Videos und PDFs kann man nicht hochladen.
 - Die letzte übrige Folie kann man nicht löschen.
+
+**Video-Platz:** Unter den Knöpfen siehst du die Folie mit einem Kreis. Dort erscheint im Call dein
+Gesprächspartner. Zieh den Kreis an eine freie Stelle, wo kein Text und kein Gesicht ist; mit dem Griff
+unten rechts am Kreis änderst du die Größe. „Automatisch“ sucht die freie Stelle selbst (bei einem neuen
+Bild passiert das von allein). Ist die Folie so voll, dass nur ein kleiner Kreis passt, setz den Haken bei
+„Wenig Platz: Video im Call verschiebbar“: dann kannst du im Call dein Bild auf dieser Folie verschieben
+(siehe „Wo dein Kunde im Call erscheint“).
 
 ## Aktualisieren
 

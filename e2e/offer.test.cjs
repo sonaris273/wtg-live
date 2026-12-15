@@ -258,7 +258,7 @@ test('offer price: late joiner, guest reload and presenter reload keep it; the p
 const settled = (page, open) => waitFor(() => page.evaluate(o => document.body.classList.contains('offer') === o && !document.body.classList.contains('relayout'), open), { what: open ? 'panel restored' : 'panel minimised' });
 const rect = (page, sel) => page.evaluate(s => { const e = document.querySelector(s); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom, w: r.width, h: r.height, vis: getComputedStyle(e).display !== 'none' && !e.hidden }; }, sel);
 
-test('offer panel: minimise and restore change the stage; remembered; F2F and call rail make room', async () => {
+test('offer panel: minimise and restore change the stage; remembered; F2F makes room', async () => {
   const host = await person('host', WIDE);
   await host.page.goto(server.url + '/#folie-5');
   await waitFor(() => host.page.evaluate(() => document.querySelector('#deck').classList.contains('on')), { what: 'deck' });
@@ -359,15 +359,16 @@ test('offer panel: minimise and restore change the stage; remembered; F2F and ca
   await host.page.screenshot({ path: path.join(OUT, 'host-f2f-1440.png') });
 });
 
-test('offer panel in a call: stage between panel and camera rail; price slide with 4 and 5 rows renders at 1920x1080 and small', async () => {
+test('offer panel in a call: stage beside the panel as without a call (no camera rail, deviation 28); price slide with 4 and 5 rows renders at 1920x1080 and small', async () => {
   const host = await person('host', WIDE), guest = await person('guest', { viewport: { width: 1920, height: 1080 } });
   const link = await C.hostStart(host, server);
   await C.guestJoin(host, guest, link, 'Lena');
   await toSlide16(host, [guest]);
   await sleep(1200);
-  const [panel, stage, rail] = [await rect(host.page, '#offer'), await rect(host.page, '#stage'), await rect(host.page, '#people')];
-  console.log(`  call: panel 0-${panel.r.toFixed(0)}, stage ${stage.l.toFixed(0)}-${stage.r.toFixed(0)} (${stage.w.toFixed(0)}x${stage.h.toFixed(0)}), rail ${rail.l.toFixed(0)}-${rail.r.toFixed(0)}`);
-  assert.ok(stage.l >= panel.r - 0.5 && stage.r <= rail.l + 0.5, 'stage between panel and camera rail');
+  const [panel, stage] = [await rect(host.page, '#offer'), await rect(host.page, '#stage')];
+  console.log(`  call: panel 0-${panel.r.toFixed(0)}, stage ${stage.l.toFixed(0)}-${stage.r.toFixed(0)} (${stage.w.toFixed(0)}x${stage.h.toFixed(0)})`);
+  assert.ok(stage.l >= panel.r - 0.5, 'stage right of the panel');
+  assert.ok(Math.abs(stage.w - (1440 - panel.w)) < 2, `stage fills the width beside the panel, as without a call (${stage.w})`);
   assert.ok(Math.abs(stage.w / stage.h - 16 / 9) < 0.01);
 
   // Nothing clipped or overlapping on the price slide, in the panel either.
