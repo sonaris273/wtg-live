@@ -137,6 +137,13 @@ pub enum MediaCmd {
         pid: Pid,
         tiles: Vec<Tile>,
     },
+    /// From the participant's statistics report (every 5 s): frames decoded per second, and whether its
+    /// camera sender is limited by CPU (the 1080p frame-rate guard, spec 9.4).
+    Received {
+        pid: Pid,
+        fps: Option<f32>,
+        cpu: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -464,7 +471,13 @@ impl Server {
                 let msg = ServerMsg::Presentation { rev: room.rev, slide, mode, how, at: now.wall_ms };
                 self.broadcast(&room_id, msg);
             }
-            ClientMsg::Stats { s } => me.stats.add(&s),
+            ClientMsg::Stats { s } => {
+                me.stats.add(&s);
+                if media && status == Status::Admitted {
+                    let cpu = s.qlr.as_deref() == Some("cpu");
+                    self.out.push(Output::Media(MediaCmd::Received { pid, fps: s.fps_down, cpu }));
+                }
+            }
             ClientMsg::Sync { rev: _ } => {
                 if status == Status::Admitted {
                     self.send_joined(now, &room_id, &pid);

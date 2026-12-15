@@ -92,6 +92,18 @@ const HD_STABLE: Duration = Duration::from_secs(15);
 /// Only for tiles taller than this (device pixels): smaller ones are covered by 720p (see
 /// `layer_for_height`), so 1080p would cost bandwidth without a visible gain.
 const HD_TILE: u32 = 720 * 5 / 4;
+/// Frame-rate guard: HD must not cost frame rate. After HD_GUARD_GRACE (the switch itself: new capture
+/// size, keyframe, encoder ramp), HD is left for the rest of the call when either publisher's top layer
+/// arrives at less than HD_SLOW of its rate at 720p for HD_SLOW_TICKS checks in a row (3 s), or when a
+/// browser's statistics report taken wholly in HD shows it decoding at less than HD_SLOW of its last
+/// report at 720p, or its camera newly limited by CPU. 85 %: at the test camera's 20 fps that is 17 fps;
+/// the frame rate of a healthy call moves by about one frame per second between checks. Measured before
+/// the guard: 16.4-18.6 fps in HD where 720p gave 20 (passing runs) and 11.0-14.0 fps (failing runs).
+const HD_SLOW: f64 = 0.85;
+const HD_SLOW_TICKS: u32 = 6;
+const HD_GUARD_GRACE: Duration = Duration::from_secs(4);
+/// A browser statistics report covers this long (`STATS_REPORT_MS` in the client engine).
+const RX_REPORT: Duration = Duration::from_secs(5);
 const HD_TRY: Duration = Duration::from_secs(8);
 const HD_RETRY: Duration = Duration::from_secs(30);
 /// Simulcast layer names in quality order (spec 9.4); other rids sort after these in offer order.
@@ -261,20 +273,28 @@ struct Peer {
     hd: bool,
     hd_pad: bool,
     published_hd: bool,
+    /// As a subscriber: the last statistics report of the browser (spec 15, every 5 s): when it came,
+    /// frames decoded per second over that report, and whether the camera sender was limited by CPU.
+    rx_report: Option<(Instant, f32, bool)>,
 }
 
-/// Incoming bitrate of one layer.
+/// Incoming bitrate and frame rate of one layer.
 #[derive(Debug, Default, Clone)]
 struct Meter {
     bytes: u64,
     rate: Option<f64>,
     seen: Option<Instant>,
+    /// Frames since the last tick; frame rate smoothed over about 1 s and over about 5 s.
+    frames: u64,
+    fps: Option<f64>,
+    fps_slow: Option<f64>,
 }
 
 impl Meter {
     fn add(&mut self, now: Instant, len: usize) {
         // Payload plus about 50 bytes of IP, UDP, RTP and SRTP per packet of ~1100 bytes.
         self.bytes += len as u64 + 50 * (len as u64).div_ceil(1100);
+        self.frames += 1;
         self.seen = Some(now);
     }
 
@@ -282,11 +302,17 @@ impl Meter {
         if self.seen.is_none_or(|t| now.saturating_duration_since(t) > Duration::from_secs(2)) {
             self.rate = None;
             self.seen = None;
+            self.fps = None;
+            self.fps_slow = None;
         } else if dt > Duration::ZERO {
             let r = self.bytes as f64 * 8.0 / dt.as_secs_f64();
             self.rate = Some(self.rate.map_or(r, |old| 0.5 * old + 0.5 * r));
+            let f = self.frames as f64 / dt.as_secs_f64();
+            self.fps = Some(self.fps.map_or(f, |old| 0.5 * old + 0.5 * f));
+            self.fps_slow = Some(self.fps_slow.map_or(f, |old| 0.9 * old + 0.1 * f));
         }
         self.bytes = 0;
+        self.frames = 0;
     }
 }
 
@@ -377,6 +403,12 @@ fn rid_rank(r: &str) -> usize {
     RID_ORDER.iter().position(|x| *x == r).unwrap_or(RID_ORDER.len())
 }
 
+/// One member's 720p reference for the frame-rate guard: its top layer's frame rate, and its browser's
+/// last report (frames decoded per second, camera limited by CPU).
+type HdBase = (Pid, f64, Option<(f32, bool)>);
+/// One member's frame rates now: top layer (about 1 s, about 5 s), last browser report.
+type HdRates = (Pid, Option<f64>, Option<f64>, Option<(Instant, f32, bool)>);
+
 /// Per-room speaker state for change detection.
 #[derive(Default)]
 struct RoomState {
@@ -390,6 +422,13 @@ struct RoomState {
     hd_short: u32,
     /// Since when both sides get their full layers without loss.
     hd_good: Option<Instant>,
+    /// Frame-rate guard (see HD_SLOW): when HD started, per member the top layer's frame rate and the
+    /// browser's last report before it, checks in a row with HD slower, and whether HD is off for the
+    /// rest of this call.
+    hd_since: Option<Instant>,
+    hd_base: Vec<HdBase>,
+    hd_slow: u32,
+    hd_blocked: bool,
 }
 
 pub struct Sfu {
@@ -504,6 +543,13 @@ impl Sfu {
                 }
             }
             MediaCmd::Drop { pid } => self.drop_peer(now, &pid),
+            MediaCmd::Received { pid, fps, cpu } => {
+                if let Some(p) = self.peers.get_mut(&pid)
+                    && let Some(f) = fps
+                {
+                    p.rx_report = Some((now, f, cpu));
+                }
+            }
             MediaCmd::Layout { pid, tiles } => {
                 if let Some(p) = self.peers.get_mut(&pid) {
                     p.tiles = tiles.into_iter().map(|Tile { pid, h, .. }| (pid, h)).collect();
@@ -742,6 +788,7 @@ impl Sfu {
                     hd: false,
                     hd_pad: false,
                     published_hd: false,
+                    rx_report: None,
                 },
             );
         }
@@ -1374,6 +1421,15 @@ impl Sfu {
                 })
             };
             let peers: Vec<&Peer> = members.iter().filter_map(|m| self.peers.get(m)).collect();
+            // Per member: top layer's frame rate (about 1 s and about 5 s), last browser report.
+            let rates: Vec<HdRates> = members
+                .iter()
+                .filter_map(|m| self.peers.get(m).map(|p| (m, p)))
+                .map(|(m, p)| {
+                    let top = p.meters.get(p.layer_count() - 1);
+                    (m.clone(), top.and_then(|t| t.fps), top.and_then(|t| t.fps_slow), p.rx_report)
+                })
+                .collect();
             let min_est = peers.iter().map(|p| p.usable_est).min().unwrap_or(0);
             let all_clean = peers.iter().all(|p| clean(p));
             let all_full = peers.iter().all(|p| full(p));
@@ -1387,14 +1443,55 @@ impl Sfu {
                 st.hd_try = None;
             } else if st.hd {
                 st.hd_short = if all_full { 0 } else { st.hd_short + 1 };
-                if min_est < HD_LEAVE || !all_clean || st.hd_short >= HD_SHORT {
+                let since = st.hd_since.unwrap_or(now);
+                let judged = now.saturating_duration_since(since) >= HD_GUARD_GRACE;
+                let mut slow_send = false;
+                let mut slow_rx = None;
+                for (pid, base_tx, base_rx) in &st.hd_base {
+                    let Some((_, fps, _, rep)) = rates.iter().find(|r| &r.0 == pid) else { continue };
+                    if judged && *base_tx > 0.0 && fps.is_none_or(|f| f < base_tx * HD_SLOW) {
+                        slow_send = true;
+                    }
+                    if let (Some((at, f, cpu)), Some((bf, bcpu))) = (rep, base_rx)
+                        && *at >= since + HD_GUARD_GRACE + RX_REPORT
+                        && ((f64::from(*f) < f64::from(*bf) * HD_SLOW) || (*cpu && !bcpu))
+                    {
+                        slow_rx = Some((pid.clone(), *f, *bf, *cpu));
+                    }
+                }
+                st.hd_slow = if slow_send { st.hd_slow + 1 } else { 0 };
+                if st.hd_slow >= HD_SLOW_TICKS || slow_rx.is_some() {
+                    let now_fps: Vec<String> = rates
+                        .iter()
+                        .map(|(p, f, _, r)| {
+                            format!("{p}: {:.1} fps sent, {:?} decoded", f.unwrap_or(0.0), r.map(|x| x.1))
+                        })
+                        .collect();
+                    tracing::info!(room = %room, base = ?st.hd_base, now = ?now_fps, slow_rx = ?slow_rx,
+                        "hd mode: slower than at 720p, off for this call");
+                    st.hd = false;
+                    st.hd_blocked = true;
+                    st.hd_slow = 0;
+                    st.hd_short = 0;
+                } else if min_est < HD_LEAVE || !all_clean || st.hd_short >= HD_SHORT {
                     st.hd = false;
                     st.hd_short = 0;
+                    st.hd_slow = 0;
                     st.hd_next = Some(now + HD_RETRY);
                 }
+            } else if st.hd_blocked {
+                st.hd_try = None;
             } else if min_est >= HD_ENTER && all_clean {
                 st.hd = true;
                 st.hd_try = None;
+                st.hd_since = Some(now);
+                st.hd_slow = 0;
+                // The 720p frame rates to compare with: the top layer's over the last ~5 s, and the last
+                // browser report.
+                st.hd_base = rates
+                    .iter()
+                    .map(|(p, _, slow, r)| (p.clone(), slow.unwrap_or(0.0), r.map(|x| (x.1, x.2))))
+                    .collect();
             } else if let Some(t) = st.hd_try {
                 if now.saturating_duration_since(t) > HD_TRY || !all_clean {
                     tracing::info!(room = %room, min_est, all_clean, "hd try failed");
@@ -1408,7 +1505,7 @@ impl Sfu {
             }
             let (hd, pad) = (st.hd, st.hd_try.is_some());
             if hd != was {
-                tracing::info!(room = %room, hd, min_est, all_clean, all_full, "hd mode");
+                tracing::info!(room = %room, hd, min_est, all_clean, all_full, base = ?st.hd_base, "hd mode");
             }
             for m in &members {
                 if let Some(p) = self.peers.get_mut(m) {

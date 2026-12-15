@@ -191,6 +191,9 @@ function applyParams(): void {
       e.maxBitrate = cap ? (free ? cap : Math.min(cap, params.maxBitrate)) : params.maxBitrate;
       e.maxFramerate = Math.min(params.maxFps, layer?.maxFramerate ?? params.maxFps);
     }
+    // Test hook for the HD frame-rate guard (e2e): a top layer that cannot keep its frame rate in HD.
+    const slowHd = (window as unknown as { __wtgTestHdFps?: number }).__wtgTestHdFps;
+    if (hd && slowHd && layer?.scaleResolutionDownBy === 1) e.maxFramerate = slowHd;
   });
 }
 

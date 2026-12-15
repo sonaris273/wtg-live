@@ -950,4 +950,10 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     3 Mbit/s is often sent (1.1–1.3 Mbit/s measured with the test camera), so the estimate above that is
     untested and moves by seconds (2.3–5.1 Mbit/s seen on loopback without loss). The browser's own
     uplink controller limits the top layer if the publisher's uplink cannot carry it; the SFU does not
-    check the uplink beforehand.
+    check the uplink beforehand. **Frame-rate guard:** HD must never give worse video than 720p. At the
+    switch the SFU keeps each side's 720p frame rate (its top layer as received, averaged over ~5 s, and
+    the browser's last statistics report of frames decoded). After 4 s of grace HD is left **for the rest
+    of the call** (no retry, so it cannot flap) when either publisher's top layer arrives at under 85 % of
+    its 720p rate for 3 s, or when a browser report taken wholly in HD (reports cover 5 s) shows it
+    decoding at under 85 % of its 720p rate, or its camera newly limited by CPU. 85 % is 17 fps at the
+    test camera's 20; a healthy call moves by about a frame per second between checks.

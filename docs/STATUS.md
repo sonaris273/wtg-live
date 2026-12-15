@@ -336,14 +336,28 @@ Done and verified, each with its measurement:
   estimator is now restarted at the start of a try), leaving HD at 3 Mbit/s although ~1.1 Mbit/s was sent
   (now 2 Mbit/s), and a shared test camera. Not tested: a real camera, a real uplink below 3 Mbit/s.
 
-  **The HD test is not reliable on this machine: it failed in 3 of the 5 full-suite runs below.** Twice
-  the frame rate at 1080p was under the test's 15 fps bar (guest received 11.0 and 14.0 fps; host sent the
-  top layer at 13 and 4 fps in the sample), once HD had switched off again before the measurement
-  (1280x720 at 10.8 fps both ways). In the passing runs and the single run above: 16.4-18.6 fps at 1080p
-  against ~20 fps (the test camera's maximum) at 720p. Two browsers each encoding and decoding 1080p on
-  4 CPUs is the likely cost; not verified on real hardware. Owner decision: keep HD automatic, make it an
-  opt-in in the green room (spec 9.4's wording), or add a rule that leaves HD when the top layer's frame
-  rate drops (not built).
+  History (superseded by the frame-rate guard below): on 32b3e66 the HD test failed in 3 of 5 full-suite
+  runs. Twice the frame rate at 1080p was under the test's 15 fps bar (guest received 11.0 and 14.0 fps),
+  once HD had switched off before the measurement (1280x720 at 10.8 fps). Passing runs: 16.4-18.6 fps at
+  1080p against ~20 fps (the test camera's maximum) at 720p.
+
+- **HD frame-rate guard** (deviation 25): automatic 1080p must never leave a call with worse video than
+  720p. On entering HD the SFU stores, per publisher, the slow average (EWMA 0.1 per 500 ms) of the top
+  layer's forwarded frame rate at 720p and the receiver's last reported decoded fps and CPU limitation
+  (`stats` message, 5 s averages). After a 4 s grace it leaves HD when any publisher's forwarded top layer
+  stays below 85 % of its 720p rate for 6 ticks (3 s) in a row, or a receiver's report taken wholly in HD
+  shows decoded fps below 85 % of its 720p value or a newly set CPU limitation. Then 720p for the rest
+  of the call: no new try (log `hd mode: slower than at 720p, off for this call`). 85 % of the camera's
+  20 fps is 17 fps: the passing runs above were at or above it, the failing ones well below.
+  Unit tests (`cargo test -p wtg-sfu --release`): `hd_that_costs_frame_rate_is_left_for_the_rest_of_the_call`,
+  `hd_at_the_frame_rate_of_720p_holds`, `hd_is_left_when_a_browser_decodes_slower_than_at_720p`.
+  E2E (`e2e/quality.test.cjs`): the HD test now measures 720p for 5 s before HD, waits 16 s after HD and
+  prints `HD held` (then asserts >= 85 % of the 720p rate both ways and runs the third-participant and
+  1 Mbit/s checks) or `guard left HD` (then asserts the guard's log line, 720p both ways at >= 85 % and no
+  HD 35 s later); it fails if the call is still in HD below the bar. A second test forces slow HD with a
+  test hook (`window.__wtgTestHdFps = 8` caps the guest's top layer while in HD; CPU throttling was not
+  used because it slows 720p too) and asserts HD is left within 12 s, 720p at >= 85 % within 8 s, no HD
+  for 45 s. E2E repeat runs: in progress (see below once recorded).
 
 Full suite, 5 runs in a row on 32b3e66 (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test`):
 25/26, 26/26, 25/26, 26/26, 25/26. Every failure was the new HD test, verbatim

@@ -636,6 +636,134 @@ fn a_call_of_two_goes_hd_and_back_to_720p_when_a_third_joins() {
     assert_eq!((hd_of(&w, a), hd_of(&w, b)), (Some(false), Some(false)));
 }
 
+/// Runs a call of two with large tiles until both are in HD; returns the frame counter.
+fn hd_pair(w: &mut World) -> (usize, usize, u64) {
+    let a = w.add_client_with(0, 2, true);
+    let b = w.add_client_with(1, 2, true);
+    w.connect();
+    w.join(a);
+    w.join(b);
+    w.layout(a, b, 1000);
+    w.layout(b, a, 1000);
+    let mut k = 0u64;
+    for _ in 0..30 {
+        w.run_for(Duration::from_secs(1), Duration::from_millis(33), |w| {
+            for i in [a, b] {
+                w.write_audio(i, k, -20);
+                for rid in ["q", "h", "f"] {
+                    w.write_layer(i, rid, k, k.is_multiple_of(30));
+                }
+            }
+            k += 1;
+        });
+        if hd_events(w).last() == Some(&true) {
+            return (a, b, k);
+        }
+    }
+    panic!("no HD within 30 s");
+}
+
+/// Every `hd` value sent in `publish`, in order.
+fn hd_events(w: &World) -> Vec<bool> {
+    w.events.iter().filter_map(|e| if let MediaEvent::Publish { hd, .. } = e { Some(*hd) } else { None }).collect()
+}
+
+#[test]
+fn hd_that_costs_frame_rate_is_left_for_the_rest_of_the_call() {
+    let mut w = World::new();
+    let (a, b, mut k) = hd_pair(&mut w);
+    let on_at = w.now;
+    // In HD, `a`'s top layer comes at half the frame rate it had at 720p (an encoder that cannot keep up).
+    let mut off_after = None;
+    for s in 1..=60 {
+        w.run_for(Duration::from_secs(1), Duration::from_millis(33), |w| {
+            for i in [a, b] {
+                w.write_audio(i, k, -20);
+                for rid in ["q", "h", "f"] {
+                    if rid == "f" && i == a && !k.is_multiple_of(2) {
+                        continue;
+                    }
+                    w.write_layer(i, rid, k, k.is_multiple_of(30));
+                }
+            }
+            k += 1;
+        });
+        if off_after.is_none() && hd_events(&w).last() == Some(&false) {
+            off_after = Some(s);
+        }
+    }
+    let off = off_after.expect("HD left");
+    // Grace 4 s, then 3 s below the bar (the 1 s average needs a moment to fall).
+    assert!((6..=10).contains(&off), "left after {off} s");
+    let ev = hd_events(&w);
+    let last_on = ev.iter().rposition(|h| *h).unwrap();
+    assert!(ev[last_on + 1..].iter().all(|h| !h), "HD not tried again in this call: {ev:?}");
+    assert!(w.now.saturating_duration_since(on_at) >= Duration::from_secs(60));
+}
+
+#[test]
+fn hd_at_the_frame_rate_of_720p_holds() {
+    let mut w = World::new();
+    let (a, b, mut k) = hd_pair(&mut w);
+    w.run_for(Duration::from_secs(40), Duration::from_millis(33), |w| {
+        for i in [a, b] {
+            w.write_audio(i, k, -20);
+            for rid in ["q", "h", "f"] {
+                w.write_layer(i, rid, k, k.is_multiple_of(30));
+            }
+        }
+        k += 1;
+    });
+    assert_eq!(hd_events(&w).last(), Some(&true), "{:?}", hd_events(&w));
+}
+
+#[test]
+fn hd_is_left_when_a_browser_decodes_slower_than_at_720p() {
+    let mut w = World::new();
+    let a = w.add_client_with(0, 2, true);
+    let b = w.add_client_with(1, 2, true);
+    w.connect();
+    w.join(a);
+    w.join(b);
+    w.layout(a, b, 1000);
+    w.layout(b, a, 1000);
+    let pb = w.clients[b].pid.clone();
+    let mut k = 0u64;
+    let mut reported = 0u64;
+    let mut hd_since: Option<Instant> = None;
+    let mut off = None;
+    for _ in 0..80 {
+        w.run_for(Duration::from_secs(1), Duration::from_millis(33), |w| {
+            for i in [a, b] {
+                w.write_audio(i, k, -20);
+                for rid in ["q", "h", "f"] {
+                    w.write_layer(i, rid, k, k.is_multiple_of(30));
+                }
+            }
+            k += 1;
+        });
+        let hd = hd_events(&w).last() == Some(&true);
+        if hd && hd_since.is_none() {
+            hd_since = Some(w.now);
+        }
+        // `b`'s browser reports every 5 s: 30 fps decoded at 720p, 18 in HD.
+        reported += 1;
+        if reported.is_multiple_of(5) {
+            let fps = if hd_since.is_some() { 18.0 } else { 30.0 };
+            w.sfu.handle_cmd(w.now, MediaCmd::Received { pid: pb.clone(), fps: Some(fps), cpu: false });
+        }
+        if hd_since.is_some() && !hd && off.is_none() {
+            off = hd_since.map(|t| w.now.saturating_duration_since(t));
+        }
+    }
+    let off = off.expect("HD left");
+    // The first report taken wholly in HD comes 9-15 s after the switch (grace, then one full report).
+    assert!(off <= Duration::from_secs(16), "left {off:?} after the switch");
+    let ev = hd_events(&w);
+    let last_on = ev.iter().rposition(|h| *h).unwrap();
+    assert!(ev[last_on + 1..].iter().all(|h| !h), "not tried again: {ev:?}");
+}
+
 #[test]
 fn a_call_of_two_with_tiles_720p_covers_stays_at_720p() {
     let mut w = World::new();
