@@ -63,11 +63,17 @@ pub async fn create_room(
     .into_response()
 }
 
-/// `GET /api/rooms/{room}`: whether the room exists and has a live call. No roster, no names.
+/// `GET /api/rooms/{room}`: whether the room exists and has a live call (and its deck version). No roster,
+/// no names.
 pub async fn room_info(State(st): State<Arc<AppState>>, Path(room): Path<String>) -> Response {
     let Some(room) = RoomId::parse(&room) else { return Json(json!({"exists": false, "live": false})).into_response() };
-    let (exists, live) = ask(&st, |reply| Req::RoomInfo { room, reply }).await.unwrap_or((false, false));
-    Json(json!({ "exists": exists, "live": live })).into_response()
+    let (exists, live, deck) = ask(&st, |reply| Req::RoomInfo { room, reply }).await.unwrap_or((false, false, None));
+    // `deck`: the version a live call is pinned to, so a page opened for this room shows the same slides.
+    let mut body = json!({ "exists": exists, "live": live });
+    if let Some(d) = deck {
+        body["deck"] = json!(d);
+    }
+    Json(body).into_response()
 }
 
 /// `GET /api/ice`: a fresh ICE server list for a valid session token.

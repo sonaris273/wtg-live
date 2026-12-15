@@ -325,6 +325,7 @@ impl Sim {
             seed,
             red: false,
             simulcast: false,
+            deck: String::new(),
         };
         self.feed(c, input);
         self.feed(c, Input::Connect);

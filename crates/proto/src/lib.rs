@@ -11,7 +11,7 @@ pub mod token;
 
 pub use ids::{ALPHABET, CallId, Pid, RoomId};
 pub use msg::*;
-pub use token::{Keys, TokenError, TokenKind, TokenPayload};
+pub use token::{AdminPayload, Keys, TokenError, TokenKind, TokenPayload};
 
 /// Protocol version. A client announcing another version is told `proto_version`.
 pub const PROTO_VERSION: u32 = 1;

@@ -7,6 +7,8 @@ Live sales presentation of Work and Travel Guide with a built-in video call: sli
 - Owner guide in German: `docs/LIES_MICH.md`. Operations: `docs/OPERATIONS.md`.
 - Offer panel and price slide (provisional price formula, to be adjusted by the IT team):
   `web/src/offer/README.md` (German). Formula test: `cd web && npm test`.
+- Admin area `/admin` (change the slides for good; off unless `admin_codes` is set): spec deviation 27,
+  `docs/OPERATIONS.md` 6a, editor in `web/src/admin/`.
 - The prototype (served from `main` via GitHub Pages) is kept for reference in `legacy/`.
 
 Quick start (development):
@@ -15,7 +17,8 @@ Quick start (development):
     cargo run -p wtg-server            # http://localhost:8080
 
 Try it on your own machine (Mac or Linux; installs what is missing after asking, builds, starts on
-http://localhost:8080 with the presenter code `wtg-test`):
+http://localhost:8080 with the presenter code `wtg-test` and the admin code `wtg-admin` for
+http://localhost:8080/admin):
 
     ./lokal-starten.sh
 

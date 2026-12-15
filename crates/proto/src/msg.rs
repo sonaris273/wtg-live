@@ -126,6 +126,10 @@ pub enum ClientMsg {
         build: String,
         #[serde(default)]
         caps: Caps,
+        /// The deck version this page shows (deviation 27); a host's pins the call to it. Empty from
+        /// older clients.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        deck: String,
     },
     /// Guest: ask to be admitted. Host: start (or rejoin) the call.
     Knock,
@@ -386,6 +390,9 @@ pub enum ServerMsg {
         /// The current offer price, once the host has set one in this call.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         price: Option<Price>,
+        /// The deck version this call is pinned to (deviation 27), absent when unknown.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deck: Option<String>,
     },
     Roster {
         rev: u64,
@@ -542,10 +549,11 @@ pub fn parse_client(text: &str) -> Result<ClientMsg, ParseError> {
 
 fn validate(m: &ClientMsg) -> Result<(), ParseError> {
     let ok = match m {
-        ClientMsg::Hello { room, name, token, build, .. } => {
+        ClientMsg::Hello { room, name, token, build, deck, .. } => {
             room.len() <= 32
                 && name.len() <= 400
                 && build.len() <= 64
+                && (deck.is_empty() || deck_id_ok(deck))
                 && token.as_ref().is_none_or(|t| t.len() <= crate::token::MAX_TOKEN_BYTES)
         }
         ClientMsg::Offer { sdp, .. } => sdp.len() <= MAX_SDP_BYTES,
@@ -587,6 +595,11 @@ impl ServerMsg {
             _ => None,
         }
     }
+}
+
+/// A deck version id: `builtin`, or 1..=40 characters of `a-z`, `0-9` and `-` (deviation 27).
+pub fn deck_id_ok(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 40 && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 impl ClientMsg {

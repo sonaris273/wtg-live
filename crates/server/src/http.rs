@@ -17,9 +17,12 @@ pub const BUILD: &str = match option_env!("WTG_BUILD") {
 
 pub fn static_router<S: Clone + Send + Sync + 'static>(web_root: PathBuf) -> Router<S> {
     let index = web_root.join("index.html");
+    let admin = web_root.join("admin.html");
     let serve = ServeDir::new(&web_root).fallback(ServeFile::new(&index));
     Router::new()
         .route_service("/r/{room}", ServeFile::new(&index))
+        // The deck editor (deviation 27); its API refuses everything without an admin token.
+        .route_service("/admin", ServeFile::new(&admin))
         .fallback_service(serve)
         .layer(middleware::from_fn(cache_headers))
 }

@@ -20,6 +20,18 @@ pub const MAX_TOKEN_BYTES: usize = 1024;
 pub const HOST_TOKEN_SECS: u64 = 90 * 24 * 3600;
 /// Session tokens live 12 hours at most.
 pub const SESSION_TOKEN_SECS: u64 = 12 * 3600;
+/// Admin tokens (deck editor, deviation 27) live 8 hours.
+pub const ADMIN_TOKEN_SECS: u64 = 8 * 3600;
+
+/// An admin token's payload. Signed under its own MAC domain, so a host or session token can never be
+/// taken for an admin token, nor the other way round.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AdminPayload {
+    /// Always `"admin"`.
+    pub role: String,
+    pub iat: u64,
+    pub exp: u64,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -102,6 +114,33 @@ impl Keys {
         let body = B64.encode(json);
         let sig = self.mac(b"token:", body.as_bytes()).finalize().into_bytes();
         format!("{body}.{}", B64.encode(sig))
+    }
+
+    /// Signs an admin token valid from `now` for [`ADMIN_TOKEN_SECS`].
+    pub fn sign_admin(&self, now: u64) -> String {
+        let p = AdminPayload { role: "admin".into(), iat: now, exp: now + ADMIN_TOKEN_SECS };
+        let body = B64.encode(serde_json::to_vec(&p).unwrap_or_default());
+        let sig = self.mac(b"admin:", body.as_bytes()).finalize().into_bytes();
+        format!("{body}.{}", B64.encode(sig))
+    }
+
+    /// Verifies an admin token (signature under the admin domain, role, expiry).
+    pub fn verify_admin(&self, token: &str, now: u64) -> Result<AdminPayload, TokenError> {
+        if token.len() > MAX_TOKEN_BYTES {
+            return Err(TokenError::Malformed);
+        }
+        let (body, sig) = token.split_once('.').ok_or(TokenError::Malformed)?;
+        let sig = B64.decode(sig).map_err(|_| TokenError::Malformed)?;
+        self.mac(b"admin:", body.as_bytes()).verify_slice(&sig).map_err(|_| TokenError::BadSignature)?;
+        let json = B64.decode(body).map_err(|_| TokenError::Malformed)?;
+        let p: AdminPayload = serde_json::from_slice(&json).map_err(|_| TokenError::Malformed)?;
+        if p.role != "admin" {
+            return Err(TokenError::Malformed);
+        }
+        if now >= p.exp {
+            return Err(TokenError::Expired);
+        }
+        Ok(p)
     }
 
     /// Verifies signature and expiry. `now` is in seconds since the Unix epoch.
@@ -216,6 +255,23 @@ mod tests {
         s.push(last);
         assert!(!k.room_valid(&RoomId::parse(&s).unwrap()));
         assert!(!Keys::new([1u8; 32]).room_valid(&r));
+    }
+
+    #[test]
+    fn admin_tokens_are_their_own_kind() {
+        let k = keys();
+        let a = k.sign_admin(100);
+        assert_eq!(k.verify_admin(&a, 101).unwrap().role, "admin");
+        assert_eq!(k.verify_admin(&a, 100 + ADMIN_TOKEN_SECS), Err(TokenError::Expired));
+        // A host or session token is never an admin token, and an admin token is not a session token.
+        let mut host = payload(10_000);
+        host.kind = TokenKind::Host;
+        host.role = Role::Host;
+        assert_eq!(k.verify_admin(&k.sign(&host), 150), Err(TokenError::BadSignature));
+        assert_eq!(k.verify_admin(&k.sign(&payload(10_000)), 150), Err(TokenError::BadSignature));
+        assert!(k.verify(&a, 101).is_err());
+        assert_eq!(Keys::new([8u8; 32]).verify_admin(&a, 101), Err(TokenError::BadSignature));
+        assert_eq!(k.verify_admin("x", 101), Err(TokenError::Malformed));
     }
 
     #[test]

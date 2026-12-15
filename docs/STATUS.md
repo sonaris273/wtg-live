@@ -529,3 +529,67 @@ Full suite, 2 runs in a row on 3f0eac8 (`cd e2e && NODE_PATH=/usr/local/lib/node
 `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test -p wtg-core
 --features ts`, `cd web && npm run build` (JS before call 65.7 kB gz of 120, WASM 111.1 of 150) and
 `npm test` (5/5) pass; `e2e/visual.test.cjs` 3/3.
+
+## Admin area: change the presentation at /admin (deviation 27, 2026-12-15)
+
+Owner's request: log in as admin, replace a slide or add one between two (like Canva), crop it easily,
+delete with a double confirmation. Design and simplifications: `docs/SPEC.md` deviation 27; endpoints and
+the per-call deck version: `docs/PROTOCOL.md` "Deck versions and the admin API"; operation and backup:
+`docs/OPERATIONS.md` 6a and 7; owner guide: `docs/LIES_MICH.md` "Präsentation ändern".
+
+Done and verified:
+- Unit tests (`cargo test --workspace`: core 43, proto 19, room 28, server 19, sfu 27 + 1 ignored, all
+  pass; `cargo test -p wtg-core --features ts` 44):
+  - deck store (`crates/server/src/deck.rs`): versions are kept and listed newest first, `current` points
+    at the last save, a missing or broken `current`/version falls back to the built-in deck (with a log
+    line), deck bounds (slide count, layers, titles, one price slide, sources only built-in or uploaded
+    files that exist, finite numbers), uploads recognised by content (PNG, JPEG, WebP; SVG, HTML, text,
+    truncated files refused), size and dimension limits, content-hash names;
+  - admin tokens are their own kind (host and session tokens never verify as admin and vice versa),
+    expiry; login attempts limited per IP; the shipped `wtg-live.toml.example` parses (admin off by
+    default, `deck_dir` in the data volume);
+  - room: a call is pinned to the starting host's deck version, a call re-formed after a restart takes it
+    from the returning host, the pin is cleared at the end of the call; deck ids are bounded; engine:
+    `hello.deck` is sent and a different `joined.deck` gives `Command::Deck`.
+- e2e `e2e/admin.test.cjs`, 5 tests, all pass (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global
+  node --experimental-strip-types --no-warnings --test --test-concurrency=1 admin.test.cjs`):
+  - without admin codes `/api/admin*` answers 404 and the page says the area is not set up; wrong codes
+    get 401, after 5 the IP gets 429 even with the right code; writes and uploads without a token, with
+    a garbage token, a host token and a host code are refused; an SVG (sent as image/png), an HTML file
+    and a 1280x720 slide are refused by content; a PNG sent as text/html is stored as `.png`; media answers
+    carry a fixed type, `nosniff` and an immutable cache; `/media/..%2Fcurrent` is 404; a deck pointing at a
+    file never uploaded, at another site or at `/etc/passwd` is refused;
+  - editor: insert with the "+" between slides 2 and 3 → crop starts on "Füllen", centred; dragging far
+    stops where the image edge meets the frame (no gap); arrow keys, "+" and the slider zoom; thirds grid
+    only while moving; "Einpassen" bars are the blurred dark copy; Enter applies; the stored image is
+    1920x1080 with the right content, the original is kept, order and titles are right, the server's
+    current deck matches; replace ("Abbrechen" changes nothing; a 1000 px picture shows "Das Bild ist
+    dafür recht klein und kann unscharf wirken."); change the crop later (opens where it was); reorder by
+    buttons and by drag and drop; rename; delete: cancel at step 1, cancel at step 2, a double click on the
+    first confirm does not pass the second, focus on "Abbrechen" in both, then delete for real; undo brings
+    it back; "Frühere Fassungen" lists the versions and restores the original as a new version;
+  - EXIF orientation 6: a 1600x900 JPEG is placed as 900x1600 (rotated as its EXIF says); in a one-slide
+    deck "Löschen" is off with the reason; a save from an outdated base gets 409 (checked through the API;
+    the editor's "reload" message for it is not driven by the test);
+  - price slide: replace, delete and a dropped file are refused, it can be moved; moved to 14, the panel
+    says "Folie 14" and the slide shows the live price; a deck without a price slide: the panel says so;
+  - deck versions per call: host starts a call on version A; the deck changes to B and C while it runs;
+    host, guest, a late joiner and a reloading guest all show A (same slide count and same slide), a new
+    presentation without a call gets the latest; a guest page that loaded the newer deck reloads once
+    into the call's version; after a server restart the current deck stays and old versions load.
+- Screenshots, looked at: `/tmp/claude-0/s/088984215908/scratchpad/admin/` (login, editor, editor with a
+  selected slide, "+" between slides, crop while placing, both delete dialogs, versions; 1440x900 and
+  430x900). Fixed after looking: the narrow header had no backing when it wrapped; the versions list
+  opened scrolled past its heading (now only the list scrolls).
+- `cd web && npm run build`: JS before call 68.0 kB gz (budget 120; was 65.7, the deck loader and
+  builtin list), WASM 111.9 kB gz (150), admin page 7.2 kB gz (own entry, not loaded by the presentation).
+  `npm test` 5/5. `e2e/offer.test.cjs` 5/5 and `e2e/visual.test.cjs` 3/3 (parity on the built-in deck).
+- `lokal-starten.sh` sets the admin code `wtg-admin` (or `ADMIN_CODE=...`) and `data/deck`, and prints the
+  admin address and code.
+
+Done, not verified here: Safari, Firefox and mobile browsers (touch "+" visibility, pinch zoom: the pinch
+code exists, only Chromium with a mouse was driven); the Docker image with the deck volume (the image
+build is out of scope here).
+
+Open: video upload (not offered, the UI says so); pruning old versions and unused media (nothing is
+deleted automatically).

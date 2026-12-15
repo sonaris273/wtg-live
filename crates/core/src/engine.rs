@@ -13,6 +13,7 @@ struct Cfg {
     media: bool,
     red: bool,
     simulcast: bool,
+    deck: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -311,8 +312,9 @@ impl Engine {
 
     fn input(&mut self, input: Input) {
         match input {
-            Input::Init { url, room, name, host_token, session_token, build, media, seed, red, simulcast } => {
-                self.cfg = Some(Cfg { url, room, name, build, media, red, simulcast });
+            Input::Init { url, room, name, host_token, session_token, build, media, seed, red, simulcast, deck } => {
+                let deck = if wtg_proto::deck_id_ok(&deck) { deck } else { String::new() };
+                self.cfg = Some(Cfg { url, room, name, build, media, red, simulcast, deck });
                 self.host_token = host_token.filter(|t| !t.is_empty());
                 self.session_token = session_token.filter(|t| !t.is_empty());
                 self.rng = 0x9E37_79B9_7F4A_7C15 ^ (u64::from(seed) << 17 | u64::from(seed));
@@ -474,6 +476,7 @@ impl Engine {
             token,
             build: c.build,
             caps: wtg_proto::Caps { media: c.media, red: c.red, simulcast: c.simulcast },
+            deck: c.deck,
         });
         self.timer(T_PING, PING_MS);
     }
@@ -847,8 +850,14 @@ impl Engine {
                 // The server closes this socket; continue in the green room on a new one.
                 self.reopen();
             }
-            ServerMsg::Joined { rev, call: _, roster, presentation, slots, session, price } => {
+            ServerMsg::Joined { rev, call: _, roster, presentation, slots, session, price, deck } => {
                 self.on_joined(rev, roster, presentation, slots, session);
+                // The call shows another deck version than this page (deviation 27): the shell reloads
+                // (after the admitted session above is stored, so the page comes straight back in).
+                let mine = self.cfg.as_ref().map(|c| c.deck.clone()).unwrap_or_default();
+                if let Some(d) = deck.filter(|d| *d != mine && !mine.is_empty()) {
+                    self.out.push(Command::Deck { deck: d });
+                }
                 if self.is_host() {
                     if let Some(mine) = self.price.filter(|p| Some(*p) != price && self.server_price) {
                         self.send(ClientMsg::Price { price: mine });

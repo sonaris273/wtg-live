@@ -52,6 +52,7 @@ impl H {
             seed: 7,
             red: true,
             simulcast: true,
+            deck: "v1".into(),
         });
         h
     }
@@ -272,6 +273,33 @@ fn host_sends_price_only_when_admitted_and_the_server_knows_it_guests_show_it() 
     assert!(has(&c, |c| matches!(c, Command::Price { price: Some(p) } if p.offer == 93_233)));
     // Guests cannot set it.
     assert!(sent(&h.i(Input::Price { price: price(1) })).is_empty());
+}
+
+/// Deviation 27: `hello` names the page's deck version; a call pinned to another one makes the shell reload.
+#[test]
+fn deck_version_in_hello_and_mismatch_in_joined() {
+    let mut h = H::new(false, None, None);
+    let c = {
+        let mut c = h.i(Input::Connect);
+        c.extend(h.i(Input::WsOpened));
+        c
+    };
+    let hello = sent(&c).into_iter().find(|m| m["t"] == "hello").expect("hello");
+    assert_eq!(hello["deck"], "v1");
+    h.srv(json!({"t":"welcome","pid":ME,"session":tok(false),"role":"guest","iceServers":[],
+        "serverTime":5000,"limits":{"maxParticipants":8,"media":false},"room":ROOM,"epoch":"e1"}));
+    h.i(Input::Knock);
+    let roster = vec![member(HOST, "host", "Tim"), member(ME, "guest", "Anna")];
+    let base = json!({"t":"joined","rev":1,"call":"cccccccccccc","roster":roster,
+        "presentation":{"slide":4,"mode":"deck","how":"step","at":123},"slots":[],"session":tok(true)});
+    let mut same = base.clone();
+    same["deck"] = json!("v1");
+    assert!(!has(&h.srv(same), |c| matches!(c, Command::Deck { .. })), "same version");
+    assert!(!has(&h.srv(base.clone()), |c| matches!(c, Command::Deck { .. })), "unknown version: keep");
+    let mut other = base;
+    other["rev"] = json!(2);
+    other["deck"] = json!("v2");
+    assert!(has(&h.srv(other), |c| matches!(c, Command::Deck { deck } if deck == "v2")));
 }
 
 #[test]

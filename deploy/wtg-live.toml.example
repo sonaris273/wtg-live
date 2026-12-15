@@ -6,9 +6,13 @@ udp_port = 3478
 udp_bind = "0.0.0.0"
 public_ips = []
 host_codes = []
+# Admin area /admin (change the presentation). Empty = admin area off. Hashes from `wtg-live-server hash-code`.
+admin_codes = []
 secret_file = "/app/data/token.secret"
 web_root = "/app/web"
 summary_dir = "/app/data/summaries"
+# The presentation as changed in /admin: every version and uploaded image. Back it up with the rest of /app/data.
+deck_dir = "/app/data/deck"
 log_level = "info"
 log_json = true
 # Automatic 1080p in calls of two. Off until tried with real cameras (docs/OPERATIONS.md).

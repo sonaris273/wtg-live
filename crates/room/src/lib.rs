@@ -213,6 +213,8 @@ struct Participant {
     /// Set once the participant was announced to the room in this call.
     joined_at: Option<u64>,
     reconnects: u32,
+    /// The deck version the participant's page shows (from `hello`, deviation 27); empty if unknown.
+    deck: String,
 }
 
 impl Participant {
@@ -236,6 +238,8 @@ struct Room {
     presentation: Presentation,
     /// The offer price the host last set in this call (deviation 26); `None` until then.
     price: Option<Price>,
+    /// The deck version the call is pinned to: the starting host's (deviation 27). `None` without a call.
+    deck: Option<String>,
     members: BTreeMap<Pid, Participant>,
     last_activity: u64,
     empty_since: Option<u64>,
@@ -276,11 +280,11 @@ impl Server {
         self.rooms.values().map(|r| r.members.values().filter(|p| p.status == Status::Admitted).count()).sum()
     }
 
-    /// `(exists, live)` for `GET /api/rooms/:room`.
-    pub fn room_info(&self, room: &RoomId) -> (bool, bool) {
+    /// `(exists, live, deck)` for `GET /api/rooms/:room`; `deck` is the live call's deck version.
+    pub fn room_info(&self, room: &RoomId) -> (bool, bool, Option<String>) {
         let exists = self.keys.room_valid(room);
-        let live = self.rooms.get(room).is_some_and(|r| r.call.is_some());
-        (exists, live)
+        let r = self.rooms.get(room).filter(|r| r.call.is_some());
+        (exists, r.is_some(), r.and_then(|r| r.deck.clone()))
     }
 
     /// Issues a new room and its host token (`POST /api/rooms`).
@@ -399,8 +403,8 @@ impl Server {
     }
 
     fn on_msg(&mut self, now: Now, rng: &mut dyn Rng, conn: ConnId, msg: ClientMsg) {
-        if let ClientMsg::Hello { proto, room, name, token, build: _, caps: _ } = &msg {
-            self.on_hello(now, rng, conn, *proto, room, name, token.as_deref());
+        if let ClientMsg::Hello { proto, room, name, token, build: _, caps: _, deck } = &msg {
+            self.on_hello(now, rng, conn, *proto, room, name, token.as_deref(), deck);
             return;
         }
         if let ClientMsg::Ping { ts } = msg {
@@ -524,6 +528,7 @@ impl Server {
         room: &str,
         name: &str,
         token: Option<&str>,
+        deck: &str,
     ) {
         if self.conns.get(&conn).is_some_and(|c| c.hello.is_some()) {
             return self.nonfatal(conn, ErrorCode::BadMessage, None);
@@ -566,6 +571,7 @@ impl Server {
                     rev: 0,
                     presentation: Presentation::default(),
                     price: None,
+                    deck: None,
                     members: BTreeMap::new(),
                     last_activity: now.mono_ms,
                     empty_since: None,
@@ -628,6 +634,7 @@ impl Server {
             stats: summary::Acc::default(),
             joined_at: None,
             reconnects: 0,
+            deck: String::new(),
         });
         let old_conn = p.conn.filter(|c| *c != conn);
         if was_present {
@@ -635,6 +642,7 @@ impl Server {
         }
         p.conn = Some(conn);
         p.name = name;
+        p.deck = deck.to_string();
         p.away_since = None;
         p.unload_at = None;
         if resume {
@@ -653,6 +661,10 @@ impl Server {
         let call = room.call.clone();
         if role == Role::Host {
             room.hosts_away_since = None;
+            // A call re-formed after a server restart takes its deck back from the returning host.
+            if room.call.is_some() && room.deck.is_none() && !deck.is_empty() {
+                room.deck = Some(deck.to_string());
+            }
         }
 
         if let Some(old) = old_conn {
@@ -765,6 +777,8 @@ impl Server {
         if role == Role::Host {
             let new_call = room.call.is_none();
             if new_call {
+                // The call shows the deck the starting host's page shows, for everyone, to the end.
+                room.deck = Some(p.deck.clone()).filter(|d| !d.is_empty());
                 room.call = Some(CallId::from_random(&Self::new_id(rng)));
                 room.call_started = now.mono_ms;
                 room.presentation.at = now.wall_ms;
@@ -866,6 +880,7 @@ impl Server {
             slots: p.slots.clone(),
             session,
             price: room.price,
+            deck: room.deck.clone(),
         };
         self.send(conn, msg);
     }
@@ -913,6 +928,7 @@ impl Server {
         room.rev += 1;
         room.presentation = Presentation::default();
         room.price = None;
+        room.deck = None;
         let mut sends = vec![];
         let mut guests = vec![];
         for p in room.members.values_mut().filter(|p| p.status == Status::Admitted) {

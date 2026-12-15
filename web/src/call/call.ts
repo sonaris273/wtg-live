@@ -11,6 +11,7 @@ import type { Banner, Command, KnockCard, Member, QualityRow, View } from './eng
 import { peer } from './peer';
 import { computePrice, defaultInput, type PriceFigures } from '../offer/formula';
 import { setPrice } from '../offer/slide';
+import { DECK_ID } from '../ui/deck';
 
 const BUILD = (import.meta.env.VITE_BUILD as string | undefined) ?? 'dev';
 // eslint-disable-next-line no-control-regex
@@ -269,7 +270,7 @@ function startEngine(): void {
     type: 'init', url: wsUrl(), room, name: myName(),
     hostToken: ROLE === 'host' ? (hostInfo()?.token ?? null) : null,
     sessionToken: session.get('session-' + room),
-    build: BUILD, media: peer.supported(), seed, red: true, simulcast: true,
+    build: BUILD, media: peer.supported(), seed, red: true, simulcast: true, deck: DECK_ID,
   });
   shell.handle({ type: 'media_state', mic: M.mic && M.hasA, cam: M.cam && M.hasV });
   if (lastPrice) shell.handle({ type: 'price', price: lastPrice });
@@ -289,8 +290,17 @@ function onCommand(c: Command): void {
     case 'toast': toastKey(c.key, c.name); break;
     case 'quality': quality(c.list); break;
     case 'reload': location.reload(); break;
+    case 'deck': deckMismatch(c.deck); break;
     default: peer.command(c);
   }
+}
+
+/** The call shows another deck version than this page (deviation 27): reload, the page then loads the call's
+ * version. Once per version, so a server that keeps answering differently cannot make the page loop. */
+function deckMismatch(deck: string): void {
+  if (session.get('deck-reload') === deck) { console.warn(`deck: the call shows ${deck}, this page ${DECK_ID}`); return; }
+  session.set('deck-reload', deck);
+  location.reload();
 }
 
 function toastKey(key: string, name: string | null): void {

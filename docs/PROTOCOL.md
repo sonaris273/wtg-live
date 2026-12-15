@@ -26,7 +26,7 @@ error code is missing here.
 
 | `t` | Fields | Notes |
 |-----|--------|-------|
-| `hello` | `proto`, `room`, `name`, `token?`, `build`, `caps{media, red, simulcast}` | `token` is a session token if the client has one for this room, else the host token |
+| `hello` | `proto`, `room`, `name`, `token?`, `build`, `caps{media, red, simulcast}`, `deck?` | `token` is a session token if the client has one for this room, else the host token; `deck`: the slide deck version the page loaded (see "Deck versions" below) |
 | `knock` | — | guest: ask to be admitted; host: start or rejoin the call |
 | `admit` | `pid` | host only |
 | `deny` | `pid` | host only |
@@ -52,7 +52,7 @@ error code is missing here.
 | `knock` | `pid`, `name` | to the host: someone wants in |
 | `knock_gone` | `pid` | to the host: the knock card can go |
 | `denied` | — | to the guest; the socket stays open so the guest can knock again |
-| `joined` | `rev`, `call`, `roster[]`, `presentation`, `slots[]`, `session`, `price?` | full snapshot; also on resume and after `sync`; `price` only once the host has set one in this call |
+| `joined` | `rev`, `call`, `roster[]`, `presentation`, `slots[]`, `session`, `price?`, `deck?` | full snapshot; also on resume and after `sync`; `price` only once the host has set one in this call; `deck`: the deck version the call is pinned to |
 | `roster` | `rev`, `joined[]`, `left[{pid, reason}]`, `updated[]` | delta; members are `{pid, name, role, mic, cam, conn}` |
 | `slots` | `rev`, `map: [{slot, pid}]` | per receiver: which participant is on which receive slot; full map, not a delta |
 | `answer` | `sdp`, `gen` | SDP answer from the SFU |
@@ -95,6 +95,46 @@ Compatibility: `price` carries no `rev`, so an older client that ignores the unk
 revision gap; it ignores the unknown `joined.price` and `welcome.features` fields. A newer client sends
 `price` only when `welcome.features` contains `price`, so an older server never sees it (it would answer
 `bad_message`, and repeated bad messages close the socket).
+
+## Deck versions and the admin API (additive, deviation 27)
+
+The slides are server data. A deck is `{id, at, slides: [{title, kind?, layers[], edit?}]}`; `id` is
+`builtin` or `v<ms>-<4 hex>` (1–40 characters of `a-z0-9-`, else `hello` is `bad_message`). Every saved
+deck is kept as its own version; the built-in deck in the web bundle is the fallback and the first version.
+
+**Pinning.** The page loads its deck before it connects and sends the version as `hello.deck`. When a host
+`knock` starts a new call, the call is pinned to that host's `deck`; after a server restart the re-formed
+call takes it from the returning host's `hello`. The pin is cleared when the call ends. `joined.deck`
+carries it; a client whose own deck differs (a guest page opened before the call started, or before an
+edit) reloads once and loads exactly that version, so host and guests always show the same slides. A
+running call keeps its version when the deck is edited; the next call gets the new one. Without `deck`
+(older clients) nothing is pinned and nothing is compared.
+
+HTTP endpoints (all JSON, `Cache-Control: no-store` unless noted):
+
+| Endpoint | Who | Answer |
+|---|---|---|
+| `GET /api/deck[?v=<id>]` | anyone | `{id, at, slides}`; `{id:"builtin"}` (no `slides`: use the built-in deck) when nothing was saved or `v=builtin`; 404 `no_such_version` |
+| `GET /api/rooms/{room}` | anyone | as before, plus `deck` while a call is pinned |
+| `GET /media/<sha256>.<png\|jpg\|webp>` | anyone | the image, fixed `Content-Type` from the extension, `X-Content-Type-Options: nosniff`, `Cache-Control: public, max-age=31536000, immutable`; 404 otherwise |
+| `GET /api/admin` | anyone | `{ok:true}`, or 404 `admin_disabled` when no `admin_codes` are configured |
+| `POST /api/admin/login` | `Authorization: Bearer <admin code>` | `{token}` (admin token, 8 h); 401 `unauthorized`; 429 `rate_limited` after 5 failures per IP in 15 minutes (then even the right code waits) |
+| `GET /api/admin/deck/versions` | admin token | `{current, versions:[{id, at, n}]}`, newest first |
+| `PUT /api/admin/deck` | admin token | body `{base, slides}`: saves a new version and makes it current: `{id, at, n}`; 409 `{error:"conflict", current}` when `base` is not the current version; 400 `{error:"bad_deck", detail}` |
+| `POST /api/admin/media?kind=slide\|orig` | admin token | raw image body: `{src:"/media/…"}`; 413 `too_large`; 415 `not_an_image` / `wrong_size` |
+
+Admin endpoints answer 404 `admin_disabled` without configured codes and 401 `unauthorized` for anything
+but a valid admin token (host and session tokens are a different kind and are refused). The admin token
+is `base64url(json) "." base64url(HMAC)` like the others but with its own MAC domain, payload
+`{role:"admin", iat, exp}`.
+
+Saved decks are checked: 1–200 slides, 1–8 layers each, titles up to 200 characters without control
+characters, at most one slide of `kind:"price"` (the live price slide), image sources only built-in
+`/folien/…` files or uploaded `/media/…` files that exist, video sources built-in only, all numbers
+finite. Uploads are recognised by their bytes (PNG, JPEG, WebP; never SVG or HTML) and stored under the
+SHA-256 of their content: `kind=slide` must be exactly 1920x1080 and at most 6 MB, `kind=orig` (the
+uncropped original, kept so the crop can be changed later) at most 20 MB and 12000 px a side. `edit` on a
+slide is `{orig, mode:"fill"|"fit", zoom 1..8, cx, cy}`.
 
 ## Error codes
 

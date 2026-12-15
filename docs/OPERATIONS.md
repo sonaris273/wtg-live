@@ -26,6 +26,8 @@ Requires Docker with the Compose plugin and a DNS name pointing at the server.
     docker compose build
     docker compose run --rm wtg-live hash-code '<access code for the presenter>'
     # put the printed hash into WTG_HOST_CODES in .env (comma-separated for several codes)
+    docker compose run --rm wtg-live hash-code '<admin code>'      # optional: the admin area /admin
+    # put that hash into WTG_ADMIN_CODES in .env; leave it empty to keep the admin area off
     docker compose up -d
     docker compose ps                 # wtg-live should become "healthy"
     curl -s https://<domain>/healthz
@@ -35,7 +37,7 @@ replacing it signs every presenter out and invalidates open guest links.
 
 Configuration: every key in `wtg-live.toml` can be overridden by an environment variable in `.env`
 (`WTG_PUBLIC_URL`, `WTG_HTTP_LISTEN`, `WTG_UDP_PORT`, `WTG_UDP_BIND`, `WTG_PUBLIC_IPS`, `WTG_HOST_CODES`,
-`WTG_SECRET_FILE`, `WTG_WEB_ROOT`, `WTG_SUMMARY_DIR`, `WTG_LOG_LEVEL`, `WTG_LOG_JSON`, `WTG_METRICS_TOKEN`,
+`WTG_ADMIN_CODES`, `WTG_SECRET_FILE`, `WTG_WEB_ROOT`, `WTG_SUMMARY_DIR`, `WTG_DECK_DIR`, `WTG_LOG_LEVEL`, `WTG_LOG_JSON`, `WTG_METRICS_TOKEN`,
 `WTG_RELAY_MODE`, `WTG_RELAY_URLS`, `WTG_RELAY_SECRET`, `WTG_CLOUDFLARE_KEY_ID`, `WTG_CLOUDFLARE_API_TOKEN`,
 `WTG_CLOUDFLARE_API`, `WTG_MAX_PARTICIPANTS`, `WTG_MAX_WAITING`, `WTG_MAX_ROOMS`, `WTG_SOCKETS_PER_IP`, `WTG_HD`).
 
@@ -113,16 +115,44 @@ audio score (MOS). No names, no IP addresses; the room id is shortened to 4 char
 Answering "why was that call bad": find the line by time, look at `candidate` (relay?), `rttMaxMs`,
 `lossMax`, `freezes`, `concealment` and `reconnects` per participant.
 
+## 6a. The presentation (admin area)
+
+`https://<domain>/admin` lets the owner replace, insert, crop, reorder, rename and delete slides
+(spec deviation 27). It is off until `admin_codes` / `WTG_ADMIN_CODES` holds at least one hash from
+`hash-code` (comma-separated for several); these codes are separate from the presenters' codes. A login
+lasts 8 hours; 5 wrong codes from one IP block it for 15 minutes (`wtg_rejected_total{kind="admin_code"}`
+and `{kind="admin_rate"}`).
+
+The slides live in `deck_dir` (`/app/data/deck` in the example config, so inside the `wtg-data` volume;
+env `WTG_DECK_DIR`):
+
+    deck/current               id of the live version
+    deck/versions/<id>.json    every saved version (never deleted)
+    deck/media/<sha256>.<ext>  uploaded pictures: the 1920x1080 slide and the uncropped original
+
+Without the directory, or with a broken `current`, the server serves the built-in presentation and logs
+a warning ("deck: ... using the built-in deck"); the start log names the deck in use. Every save is a
+new version; "Frühere Fassungen" in the editor restores any of them. A running call keeps the version it
+started with; presentations opened later get the new one. Size: an uploaded picture pair is at most 26 MB
+(6 MB slide, 20 MB original), usually a few MB; versions are a few kB each. Nothing is pruned automatically.
+
 ## 7. Backups
 
-Only `/app/data/token.secret` matters (the `wtg-data` volume). Summaries are optional. Caddy's certificates
-are re-issued automatically if lost.
+`/app/data/token.secret` and `/app/data/deck` matter (both in the `wtg-data` volume). Without the deck
+directory the presentation falls back to the built-in slides and every change made in `/admin` is lost.
+A copy of the volume, for example
+`docker run --rm -v deploy_wtg-data:/d -v "$PWD":/b alpine tar czf /b/wtg-data.tgz -C /d .` (the volume
+name is `<compose project>_wtg-data`, see `docker volume ls`), is enough; restore by unpacking into the
+volume while the service is stopped. Summaries are optional. Caddy's certificates are re-issued
+automatically if lost.
 
 ## 8. Troubleshooting
 
 | Symptom | Check |
 |---|---|
 | Nobody can start a call | `WTG_HOST_CODES` set? The log warns "no host_codes configured" at start. |
+| `/admin` says the admin area is off | `WTG_ADMIN_CODES` empty; the start log says "no admin_codes configured". |
+| Slides are back to the original after an update | `deck_dir` not on the `wtg-data` volume, or the volume was recreated; the start log names the deck in use (`builtin`). |
 | Call connects, no audio/video | UDP 3478 open? `WTG_PUBLIC_IPS` the real public address? `wtg_sfu_packets_in_total` rising? |
 | Some participants never connect | Relay configured? Company networks often block UDP. |
 | `/metrics` answers 403 | Request through Caddy or from another host: use the token. |

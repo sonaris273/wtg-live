@@ -1,15 +1,15 @@
-// The live price slide (slide 16, "Individuelle Kalkulation", deviation 26): everyone sees the price
-// card; the presenter's panel (panel.ts) or the call (guests) feeds it with computed figures only.
+// The live price slide ("Individuelle Kalkulation", deviation 26; slide 16 of the built-in deck, found by its
+// kind `price` since deviation 27): everyone sees the price card; the presenter's panel (panel.ts) or the call (guests) feeds it with computed figures only.
 import { de } from '../i18n/de';
-import { DECK } from '../ui/deck';
+import { PRICE_INDEX } from '../ui/deck';
 import { slides } from '../ui/stage';
 import { $, esc, RM } from '../ui/util';
 import {
   computePrice, decimal, defaultInput, euros, LEVEL_MAX, LEVEL_MIN, QUALIFICATIONS, saving, type PriceFigures, type Qualification,
 } from './formula';
 
-/** Index of the price slide in the deck. */
-export const PRICE_SLIDE = DECK.findIndex(s => s.n === 16);
+/** Index of the price slide in this page's deck (found by kind, deviation 27); -1 if the deck has none. */
+export const PRICE_SLIDE = PRICE_INDEX;
 
 const o = de.offer;
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';

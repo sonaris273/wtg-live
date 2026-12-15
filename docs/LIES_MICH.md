@@ -34,6 +34,8 @@ Am besten macht das einmal eine technisch versierte Person mit dir zusammen (Anl
    „Fingerabdruck“ davon:
    `docker compose run --rm wtg-live hash-code DEIN-CODE`
    Das Ergebnis kommt in `.env` bei `WTG_HOST_CODES` (mehrere mit Komma trennen).
+   Wenn du die Präsentation selbst ändern willst (siehe „Präsentation ändern“), leg genauso einen
+   Admin-Code fest; sein Ergebnis kommt bei `WTG_ADMIN_CODES` hinein. Nimm dafür einen anderen Code.
 4. Starten: `docker compose up -d --build`
 5. Im Browser `https://deine-adresse/healthz` öffnen. Steht dort `"ok": true`, läuft alles.
 
@@ -57,9 +59,9 @@ auch nicht im Call. Dort trägst du während des Gesprächs ein, was du über de
 Regler von 1 bis 10 (Arbeitserfahrung, Abschluss / Ausbildung, Kompetenzlevel, Englischlevel). Oben in der
 Leiste siehst du sofort den Preis.
 
-Auf Folie 16 „Individuelle Kalkulation“ sieht dann jeder die Preiskarte „Dein Preis“. Bewegst du einen
+Auf der Preisfolie (Folie 16 „Individuelle Kalkulation“, solange du sie nicht verschiebst) sieht dann jeder die Preiskarte „Dein Preis“. Bewegst du einen
 Regler, ändern sich die Zahlen dort live, auch beim Gast. Was du links einstellst, sieht dein Kunde auf
-Folie 16 als Erklärung seines Preises: unter „So setzt sich dein Preis zusammen“ steht jede Stufe mit
+der Preisfolie als Erklärung seines Preises: unter „So setzt sich dein Preis zusammen“ steht jede Stufe mit
 ihrem Betrag, und das Alter, wenn du eins eingetragen hast.
 
 - Mit dem Pfeil oben rechts machst du die Leiste klein. Unten links bleibt ein Knopf mit dem Monatspreis;
@@ -73,6 +75,46 @@ ihrem Betrag, und das Alter, wenn du eins eingetragen hast.
 **Achtung:** Die Preisformel ist noch vorläufig (aus einem Screenshot abgeleitet, die Alters-Regel ist
 ausgedacht). Die Leiste zeigt dir das als roten Hinweis. Nenn den Preis noch nicht verbindlich, bis das
 IT-Team die Formel geprüft hat. Anleitung für das IT-Team: `web/src/offer/README.md`.
+
+## Präsentation ändern
+
+Du kannst die Folien selbst austauschen, ohne jemanden aus der Technik. Öffne
+`https://deine-adresse/admin` und melde dich mit deinem Admin-Code an. (Ist dort kein Anmeldefeld,
+sondern ein Hinweis, ist noch kein Admin-Code eingerichtet: siehe „Zum ersten Mal starten“.)
+
+Du siehst alle Folien nebeneinander, mit Nummer und Titel. Klick auf eine Folie, dann erscheinen unten
+die Knöpfe:
+
+- **Ersetzen:** ein neues Bild für diese Folie wählen (PNG, JPG oder WebP). Du kannst ein Bild auch
+  einfach aus einem Ordner auf die Folie ziehen.
+- **Zuschnitt ändern:** den Ausschnitt eines Bildes, das du hochgeladen hast, neu wählen.
+- **Titel ändern:** den Namen der Folie (den sieht nur ihr in der Übersicht).
+- **Nach vorn / Nach hinten:** die Folie einen Platz verschieben. Ziehen mit der Maus geht auch.
+- **Löschen:** du wirst zweimal gefragt. Beim zweiten Mal steht der Knopf an einer anderen Stelle,
+  damit nichts aus Versehen passiert.
+
+**Neue Folie einfügen:** zwischen zwei Folien (und vor der ersten, hinter der letzten) ist ein runder
+„+“-Knopf. Am Computer erscheint er, wenn du mit der Maus dorthin fährst. Klick darauf und wähl ein Bild.
+
+**Bild zuschneiden:** Danach öffnet sich ein Rahmen im Folienformat. Zieh das Bild an die richtige
+Stelle, zoom mit dem Mausrad, zwei Fingern oder dem Regler. „Füllen“ füllt die ganze Folie (es bleiben
+nie Ränder). „Einpassen“ zeigt das ganze Bild; die Ränder werden mit einer unscharfen Kopie des Bildes
+gefüllt. Unten siehst du, wie die Folie aussehen wird. Dann „Übernehmen“. Ist das Bild recht klein,
+sagt dir das ein Hinweis: es kann dann unscharf wirken.
+
+Gut zu wissen:
+
+- Jede Änderung wird sofort gespeichert (oben steht „Gespeichert“). Klappt das nicht, steht dort ein
+  Hinweis mit dem Knopf „Nochmal versuchen“.
+- **Rückgängig** macht die letzte Änderung rückgängig. Unter **Frühere Fassungen** findest du jeden
+  früheren Stand, auch die ursprüngliche Präsentation, und holst ihn mit „Wiederherstellen“ zurück.
+  Auch gelöschte Folien bekommst du so wieder. Es geht nichts verloren.
+- Die Änderungen gelten für Präsentationen, die du ab jetzt öffnest. Ein Call, der gerade läuft,
+  behält seine Folien. Lade die Seite neu, bevor du den nächsten Call startest.
+- Die Preisfolie („Preisfolie, live“) kannst du verschieben, aber nicht ersetzen oder löschen: sie zeigt
+  den Preis live. Die Videofolien behalten ihre Videos; du kannst sie verschieben, umbenennen, löschen
+  oder durch ein Bild ersetzen. Videos und PDFs kann man nicht hochladen.
+- Die letzte übrige Folie kann man nicht löschen.
 
 ## Aktualisieren
 

@@ -11,12 +11,12 @@ ist ausgedacht. Bitte prüft beides und tragt eure Regel ein (Anleitung unten).
   Englischlevel, je 1–10). Sie lässt sich klein machen (unten links bleibt ein Knopf mit dem Monatspreis).
   Die Regler und das Eingabefeld gibt es nur auf der Seite des Verkäufers. Beim Start eines neuen Calls
   wird die Leiste **nicht** zurückgesetzt (Entscheidung des Auftraggebers); dafür gibt es „Zurücksetzen“.
-- **Preisfolie (Folie 16 „Individuelle Kalkulation“, alle sehen sie):** Die Karte „Dein Preis“ wie auf
+- **Preisfolie (anfangs Folie 16 „Individuelle Kalkulation“, alle sehen sie; im Admin-Bereich verschiebbar, die Folie mit `kind: 'price'`):** Die Karte „Dein Preis“ wie auf
   eurer Seite, daneben die Erklärung „So setzt sich dein Preis zusammen“: eine Zeile pro Regler (Symbol,
   Name wie in der Leiste, Stufe „n/10“ mit kleinem Balken, Betrag, z. B. „−66,67 €“) und eine Zeile
   „Alter“ (z. B. „24 Jahre“), nur wenn ein gültiges Alter eingetragen ist. Die Beträge der Zeilen ergeben
   zusammen auf den Cent genau „Du sparst“. Alles ändert sich live, sobald der Verkäufer etwas ändert.
-- **Was der Kunde sieht und bekommt:** die Preiskarte und die Erklärung auf Folie 16. Über die Leitung
+- **Was der Kunde sieht und bekommt:** die Preiskarte und die Erklärung auf der Preisfolie. Über die Leitung
   zum Kunden gehen die fertig gerechneten Zahlen (Gesamtpreis, Angebot, Monatsrate, alter Monatspreis,
   Anzahl Raten, Zinssatz) **und** die Erklärung: das Alter (oder „kein Alter“), die vier Stufen und der
   Betrag pro Zeile. Mehr nicht – keine Leiste, keine Regler, keine Formel. Wer im Browser des Kunden

@@ -79,6 +79,7 @@ async function startServer(opts = {}) {
     WTG_PUBLIC_IPS: '127.0.0.1',
     WTG_HOST_CODES: host.hash,
     WTG_SECRET_FILE: path.join(dir, 'token.secret'),
+    WTG_DECK_DIR: path.join(dir, 'deck'),
     WTG_SUMMARY_DIR: dir,
     WTG_WEB_ROOT: path.join(ROOT, 'web', 'dist'),
     WTG_LOG_LEVEL: process.env.WTG_LOG_LEVEL || 'info,str0m=warn',

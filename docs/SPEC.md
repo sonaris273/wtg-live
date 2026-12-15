@@ -995,3 +995,38 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     with other rounding is not rejected. The controls still exist only on the presenter's page; the
     panel's eyebrow now says "Nur du siehst die Regler". The panel is not reset when a new call starts (the
     owner's decision).
+27. **Admin area: the presentation can be changed for good at `/admin`** (owner's request; extends 13).
+    The slides are server data now: the built-in 19 slides stay in the web bundle as the default and the
+    fallback; every save in `deck_dir` (default `data/deck`, env `WTG_DECK_DIR`) is a new version
+    (`versions/<id>.json`, written to a temporary file, synced and renamed), `current` names the live one,
+    uploaded images are stored under the SHA-256 of their bytes in `media/`. A missing or broken deck
+    file falls back to the built-in deck with a warning in the log. Everything that assumed 19 slides or
+    "slide 16" follows the loaded deck; the live price slide is the slide of kind `price` (the built-in
+    slide 16), it can be moved but not replaced or deleted, and without one the offer panel says so.
+    *Pinning:* a call is pinned to the deck version the starting host's page loaded (`hello.deck`, kept
+    per call, cleared when it ends, sent in `joined.deck`, and in `GET /api/rooms/{room}` so a guest page
+    loads that version before it connects); a page with a different version reloads once. Chosen over
+    pinning at room creation because rooms outlive calls (host tokens last 90 days). Consequence: a host
+    page opened before an edit and not reloaded starts its call with the older version; host and guests
+    still see the same slides, and the next page load gets the new deck. Old versions stay loadable
+    (`/api/deck?v=`), so a running call is never broken by an edit.
+    *Login:* own codes (`admin_codes`, env `WTG_ADMIN_CODES`, hashed with `hash-code`); none configured
+    = admin area off (404). An admin token (8 h, own MAC domain, so host and session tokens never pass)
+    is kept in the tab's session storage. 5 failed logins per IP in 15 minutes block that IP for the rest
+    of the window, even with the right code.
+    *Editor* (`/admin`, a separate page and bundle, so the presentation's size budget is unchanged): tiles
+    with number and title, "+" before, between and after the slides (always visible on touch), drag and
+    drop and "Nach vorn"/"Nach hinten", "Ersetzen", "Zuschnitt ändern" (uploaded slides only: the
+    original is kept for that), "Titel ändern", "Löschen" with two confirmations (the second button in a
+    different place and armed only after 450 ms, focus on "Abbrechen" in both, no closing by clicking
+    beside the dialog). Every change saves at once as a new version; "Rückgängig" undoes the last change
+    (by saving the previous deck again); "Frühere Fassungen" restores any version, including the original
+    presentation, as a new version. Two editors at once: the later save gets 409 and the editor asks to reload (nothing is overwritten).
+    *Crop:* in the browser, a fixed 16:9 frame; "Füllen" (default, no gaps possible) or "Einpassen" (the
+    bars are a blurred, darkened copy of the picture); drag, wheel, pinch, slider (zoom 1–4) and arrow
+    keys; EXIF orientation respected; rendered at 1920x1080 as WebP (JPEG where the browser cannot encode
+    WebP) and uploaded with the original and the crop settings. Warning under 1280 px width.
+    *Simplifications:* only images (PNG, JPEG, WebP) can be uploaded; video slides keep their built-in
+    videos (they can be moved, renamed, deleted or replaced by a picture). The server checks the magic
+    bytes and the size the image header declares; it does not decode or re-encode images. Thumbnails show
+    a slide's first picture. The e2e visual parity runs on the built-in deck (an empty deck directory).

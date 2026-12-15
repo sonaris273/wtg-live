@@ -55,6 +55,9 @@ pub enum Input {
         seed: u32,
         red: bool,
         simulcast: bool,
+        /// The deck version this page shows (deviation 27); sent in `hello`. Empty: unknown.
+        #[serde(default)]
+        deck: String,
     },
     /// Open the control connection (green room opens; transport pre-warms).
     Connect,
@@ -275,6 +278,10 @@ pub enum Command {
     /// Show this offer price on the price slide (guests; `None`: the host has not set one in this call).
     Price {
         price: Option<Price>,
+    },
+    /// The call is pinned to another deck version than this page shows (deviation 27): load that one.
+    Deck {
+        deck: String,
     },
     /// Entered the call (`first`: for the first time on this page).
     Joined {

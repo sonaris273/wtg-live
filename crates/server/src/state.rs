@@ -21,6 +21,13 @@ pub struct AppState {
     pub limits: Limits,
     pub started: Instant,
     pub metrics: Option<metrics_exporter_prometheus::PrometheusHandle>,
+    /// Token keys (admin tokens are checked here; room tokens in the control actor).
+    pub keys: wtg_proto::Keys,
+    /// Edited decks and uploads (deviation 27).
+    pub deck: crate::deck::Store,
+    /// One deck save at a time.
+    pub deck_write: tokio::sync::Mutex<()>,
+    pub admin_login: crate::admin::LoginLimit,
 }
 
 pub struct Limits {

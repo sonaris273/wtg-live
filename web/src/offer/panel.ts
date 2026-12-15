@@ -1,7 +1,8 @@
 // The seller's offer panel (deviation 26): the controls exist only on the presenter's page, never in a
 // guest's DOM. The seller sets what he learns about the buyer; the price is computed here. The figures and
 // the explanation (age, the four levels, what each takes off) go to the price slide and, in a call, to
-// everyone: slide 16 shows them to the buyer as the reason for his price. The controls' state is kept in
+// everyone: the price slide (slide 16 of the built-in deck) shows them to the buyer as the reason for his
+// price. The controls' state is kept in
 // this browser.
 import { de } from '../i18n/de';
 import { hooks } from '../ui/state';
@@ -10,7 +11,7 @@ import {
   computePrice, decimal, defaultInput, euros, FORMULA_CONFIRMED, LEVEL_MAX, LEVEL_MIN, QUALIFICATIONS,
   saving, validAge, type OfferInput, type PriceFigures, type Qualification,
 } from './formula';
-import { setPrice } from './slide';
+import { PRICE_SLIDE, setPrice } from './slide';
 
 const o = de.offer;
 const KEY = 'offer';
@@ -44,7 +45,7 @@ export function initOfferPanel(): void {
   let minimised = store.get<boolean>(KEY_MIN, false) === true;
 
   const panel = mk(`<aside id="offer" data-v2 aria-label="${esc(o.panelAria)}">
-    <header class="o-head"><div><p class="o-eye">${esc(o.onlyYou)}</p><h2>${esc(o.title)}</h2><p class="o-sub">${esc(o.onSlide)}</p></div>
+    <header class="o-head"><div><p class="o-eye">${esc(o.onlyYou)}</p><h2>${esc(o.title)}</h2><p class="o-sub">${esc(PRICE_SLIDE >= 0 ? o.onSlide(PRICE_SLIDE + 1) : o.noPriceSlide)}</p></div>
       <button type="button" class="o-min" title="${esc(o.minimise)}" aria-label="${esc(o.minimise)}">${MIN_ICON}</button></header>
     <div class="o-sum" aria-live="polite"><p class="o-m"><b></b></p><p class="o-off"><span></span><em></em></p></div>
     ${FORMULA_CONFIRMED ? '' : `<p class="o-warn" role="note">${esc(o.unconfirmed)}</p>`}

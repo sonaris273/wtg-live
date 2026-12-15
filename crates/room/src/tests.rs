@@ -52,6 +52,16 @@ impl H {
         self.s.create_room(now, &mut self.rng)
     }
     fn hello(&mut self, conn: ConnId, room: &RoomId, name: &str, token: Option<String>) -> Vec<Output> {
+        self.hello_deck(conn, room, name, token, "")
+    }
+    fn hello_deck(
+        &mut self,
+        conn: ConnId,
+        room: &RoomId,
+        name: &str,
+        token: Option<String>,
+        deck: &str,
+    ) -> Vec<Output> {
         self.go(Input::Open { conn });
         self.msg(
             conn,
@@ -62,6 +72,7 @@ impl H {
                 token,
                 build: "t".into(),
                 caps: Caps::default(),
+                deck: deck.into(),
             },
         )
     }
@@ -134,6 +145,7 @@ fn unknown_and_malformed_rooms_are_rejected() {
             token: None,
             build: "".into(),
             caps: Caps::default(),
+            deck: String::new(),
         },
     );
     assert_eq!(error_code(&out, 1), Some(ErrorCode::RoomNotFound));
@@ -154,6 +166,7 @@ fn old_client_is_told_to_reload() {
             token: None,
             build: "".into(),
             caps: Caps::default(),
+            deck: String::new(),
         },
     );
     assert_eq!(error_code(&out, 1), Some(ErrorCode::ProtoVersion));
@@ -412,6 +425,77 @@ fn room_reforms_from_tokens_after_restart() {
     let (_, roster, _, call2) = h.s.debug_room(&room).unwrap();
     assert_eq!(call2, call);
     assert_eq!(roster.len(), 2);
+}
+
+fn joined_deck(out: &[Output], conn: ConnId) -> Option<Option<String>> {
+    sent(out, conn).into_iter().find_map(|m| match m {
+        ServerMsg::Joined { deck, .. } => Some(deck),
+        _ => None,
+    })
+}
+
+/// Deviation 27: a call is pinned to the deck version of the host page that started it.
+#[test]
+fn call_is_pinned_to_the_starting_hosts_deck() {
+    let mut h = H::new();
+    let (room, tok) = h.room();
+    assert_eq!(h.s.room_info(&room), (true, false, None));
+    let out = h.hello_deck(1, &room, "Tim", Some(tok.clone()), "v2");
+    welcome(&out, 1);
+    let out = h.msg(1, ClientMsg::Knock);
+    assert_eq!(joined_deck(&out, 1), Some(Some("v2".into())));
+    assert_eq!(h.s.room_info(&room), (true, true, Some("v2".into())));
+    // A guest whose page shows another version still learns the call's version.
+    let out = h.hello_deck(2, &room, "Anna", None, "v3");
+    let (gpid, gsession) = welcome(&out, 2);
+    h.msg(2, ClientMsg::Knock);
+    let out = h.msg(1, ClientMsg::Admit { pid: gpid });
+    assert_eq!(joined_deck(&out, 2), Some(Some("v2".into())));
+    let gsession = joined_session(&out, 2).unwrap_or(gsession);
+    // A host reconnecting with a page of another version does not move the running call.
+    let out = h.hello_deck(3, &room, "Tim", Some(tok), "v9");
+    welcome(&out, 3);
+    assert_eq!(h.s.room_info(&room).2, Some("v2".into()));
+    // After a server restart a guest coming back first learns no version until the host is back.
+    h.s = Server::new(Config::default(), Keys::new([3u8; 32]));
+    let out = h.hello_deck(12, &room, "Anna", Some(gsession), "v2");
+    assert_eq!(joined_deck(&out, 12), Some(None), "unknown until the host is back");
+    // The call ends: no deck; the next call takes the host's (new) page version.
+    let mut h = H::new();
+    let (room, tok) = h.room();
+    h.hello_deck(1, &room, "Tim", Some(tok), "v2");
+    h.msg(1, ClientMsg::Knock);
+    h.msg(1, ClientMsg::End);
+    assert_eq!(h.s.room_info(&room), (true, false, None));
+}
+
+#[test]
+fn call_reformed_after_restart_takes_the_deck_from_the_host() {
+    let mut h = H::new();
+    let (room, tok) = h.room();
+    h.hello_deck(1, &room, "Tim", Some(tok), "v7");
+    let out = h.msg(1, ClientMsg::Knock);
+    let hsession = joined_session(&out, 1).unwrap();
+    h.s = Server::new(Config::default(), Keys::new([3u8; 32]));
+    let out = h.hello_deck(11, &room, "Tim", Some(hsession), "v7");
+    assert_eq!(joined_deck(&out, 11), Some(Some("v7".into())));
+    assert_eq!(h.s.room_info(&room).2, Some("v7".into()));
+}
+
+#[test]
+fn deck_ids_are_bounded() {
+    assert!(deck_id_ok("builtin") && deck_id_ok("v1734270000000-ab"));
+    assert!(!deck_id_ok("") && !deck_id_ok("../x") && !deck_id_ok("V1") && !deck_id_ok(&"a".repeat(41)));
+    let m = ClientMsg::Hello {
+        proto: PROTO_VERSION,
+        room: "x".into(),
+        name: String::new(),
+        token: None,
+        build: String::new(),
+        caps: Caps::default(),
+        deck: "../etc".into(),
+    };
+    assert_eq!(parse_client(&m.to_json()), Err(ParseError::Invalid));
 }
 
 #[test]

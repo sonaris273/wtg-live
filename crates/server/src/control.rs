@@ -52,7 +52,7 @@ pub enum Req {
     },
     RoomInfo {
         room: RoomId,
-        reply: oneshot::Sender<(bool, bool)>,
+        reply: oneshot::Sender<(bool, bool, Option<String>)>,
     },
     Shutdown {
         retry_ms: u32,

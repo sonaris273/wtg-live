@@ -19,6 +19,11 @@ pub struct Config {
     pub public_ips: Vec<IpAddr>,
     /// Salted hashes of host access codes (`salt$sha256hex`), see `wtg-live-server hash-code`.
     pub host_codes: Vec<String>,
+    /// Salted hashes of admin codes for the deck editor at `/admin` (deviation 27), made like
+    /// `host_codes`. Empty: the admin area is off.
+    pub admin_codes: Vec<String>,
+    /// Where edited decks (every version) and uploaded images are kept.
+    pub deck_dir: PathBuf,
     /// File holding the 32-byte token secret. Created on first start.
     pub secret_file: PathBuf,
     /// Directory with the built web app.
@@ -94,6 +99,8 @@ impl Default for Config {
             udp_bind: "0.0.0.0".into(),
             public_ips: vec![],
             host_codes: vec![],
+            admin_codes: vec![],
+            deck_dir: PathBuf::from("data/deck"),
             secret_file: PathBuf::from("data/token.secret"),
             web_root: PathBuf::from("web/dist"),
             summary_dir: None,
@@ -148,6 +155,12 @@ impl Config {
         }
         if let Some(v) = get("WTG_HOST_CODES") {
             self.host_codes = list(v);
+        }
+        if let Some(v) = get("WTG_ADMIN_CODES") {
+            self.admin_codes = list(v);
+        }
+        if let Some(v) = get("WTG_DECK_DIR") {
+            self.deck_dir = v.into();
         }
         if let Some(v) = get("WTG_SECRET_FILE") {
             self.secret_file = v.into();
@@ -225,6 +238,13 @@ mod tests {
         .unwrap();
         assert_eq!(c.udp_port, 5000);
         assert_eq!(c.public_ips.len(), 2);
+    }
+
+    #[test]
+    fn the_shipped_example_parses() {
+        let c: Config = toml::from_str(include_str!("../../../deploy/wtg-live.toml.example")).unwrap();
+        assert!(c.admin_codes.is_empty(), "admin is off unless codes are configured");
+        assert_eq!(c.deck_dir, PathBuf::from("/app/data/deck"));
     }
 
     #[test]

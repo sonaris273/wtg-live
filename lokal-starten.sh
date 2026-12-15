@@ -2,6 +2,7 @@
 # WTG Live auf dem eigenen Rechner ausprobieren (Mac oder Linux).
 #
 #   ./lokal-starten.sh
+#   (eigene Codes: CODE=... ADMIN_CODE=... ./lokal-starten.sh)
 #
 # Baut die Seite und den Server und startet beides auf http://localhost:8080 (anderer Port: PORT=9000 ./lokal-starten.sh).
 # Nur zum Ausprobieren auf diesem Rechner: von anderen Geräten aus ist die Seite so nicht erreichbar.
@@ -11,6 +12,7 @@ cd "$(dirname "$0")"
 
 PORT="${PORT:-8080}"
 CODE="${CODE:-wtg-test}"
+ADMIN_CODE="${ADMIN_CODE:-wtg-admin}"
 BINDGEN=0.2.130
 
 sag() { printf '\n==> %s\n' "$*"; }
@@ -76,6 +78,8 @@ export WTG_WEB_ROOT=web/dist
 export WTG_LOG_JSON=0
 export WTG_LOG_LEVEL="${WTG_LOG_LEVEL:-warn}"
 export WTG_HOST_CODES="$("$SERVER" hash-code "$CODE")"
+export WTG_ADMIN_CODES="$("$SERVER" hash-code "$ADMIN_CODE")"
+export WTG_DECK_DIR=data/deck
 
 cat <<EOF
 
@@ -87,6 +91,10 @@ cat <<EOF
     2. "Gast-Link kopieren" und den Link in einem zweiten Chrome-Fenster öffnen.
     3. Dort anklopfen, im ersten Fenster "Reinlassen".
     Tipp: Kopfhörer benutzen oder in einem Fenster das Mikrofon ausschalten, sonst pfeift es.
+
+    Präsentation ändern (Folien austauschen, einfügen, zuschneiden, löschen):
+    http://localhost:$PORT/admin  –  Admin-Code:  $ADMIN_CODE
+    Die Änderungen liegen im Ordner data/deck und bleiben nach einem Neustart erhalten.
 
     Beenden: Ctrl+C in diesem Fenster.
 

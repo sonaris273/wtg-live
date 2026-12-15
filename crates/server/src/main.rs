@@ -2,15 +2,17 @@
 //!
 //! Usage:
 //!   wtg-live-server [--config wtg-live.toml]
-//!   wtg-live-server hash-code <code>     prints a salted hash for `host_codes`
+//!   wtg-live-server hash-code <code>     prints a salted hash for `host_codes` or `admin_codes`
 //!   wtg-live-server healthcheck          exit code 0 if /healthz answers ok
 #![cfg_attr(test, allow(clippy::unwrap_used, clippy::expect_used, clippy::panic))]
 
+mod admin;
 mod api;
 mod config;
 mod control;
 #[cfg(feature = "test-hooks")]
 mod debug;
+mod deck;
 mod http;
 mod media;
 mod observe;
@@ -105,6 +107,11 @@ async fn run(cfg: config::Config) -> Result<(), String> {
     if cfg.host_codes.is_empty() {
         tracing::warn!("no host_codes configured: nobody can create rooms (see `wtg-live-server hash-code`)");
     }
+    if cfg.admin_codes.is_empty() {
+        tracing::info!("no admin_codes configured: the deck editor at /admin is off");
+    }
+    let deck = deck::Store::new(cfg.deck_dir.clone());
+    tracing::info!(deck = %deck.current_id(), dir = %cfg.deck_dir.display(), "deck");
     let metrics = observe::buckets(metrics_exporter_prometheus::PrometheusBuilder::new())
         .and_then(|b| b.install_recorder())
         .map_err(|e| tracing::warn!(error = %e, "metrics disabled"))
@@ -134,7 +141,7 @@ async fn run(cfg: config::Config) -> Result<(), String> {
     let relay_mode = relay.mode().to_string();
     let (ctl_tx, ctl_rx) = mpsc::channel(control::ACTOR_QUEUE);
     let actor = control::Actor {
-        server: wtg_room::Server::new(room_cfg, keys),
+        server: wtg_room::Server::new(room_cfg, keys.clone()),
         started,
         conns: HashMap::new(),
         gauges: gauges.clone(),
@@ -163,6 +170,10 @@ async fn run(cfg: config::Config) -> Result<(), String> {
         started,
         metrics: metrics.clone(),
         media_test,
+        keys,
+        deck,
+        deck_write: tokio::sync::Mutex::new(()),
+        admin_login: admin::LoginLimit::default(),
     });
     if let Some(m) = metrics {
         tokio::spawn(async move {
@@ -178,6 +189,16 @@ async fn run(cfg: config::Config) -> Result<(), String> {
         .route("/api/rooms", post(api::create_room))
         .route("/api/rooms/{room}", get(api::room_info))
         .route("/api/ice", get(api::ice))
+        .route("/api/deck", get(admin::get_deck))
+        .route("/media/{name}", get(admin::media))
+        .route("/api/admin", get(admin::status))
+        .route("/api/admin/login", post(admin::login))
+        .route("/api/admin/deck/versions", get(admin::versions))
+        .route("/api/admin/deck", axum::routing::put(admin::save))
+        .route(
+            "/api/admin/media",
+            post(admin::upload).layer(axum::extract::DefaultBodyLimit::max(deck::MAX_ORIG_BYTES + 1024)),
+        )
         .route("/metrics", get(api::metrics))
         .route("/healthz", get(http::healthz::<state::AppState>));
     #[cfg(feature = "test-hooks")]
