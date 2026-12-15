@@ -379,5 +379,5 @@ test('1080p frame-rate guard (deviation 25): HD that costs frame rate is left, 7
   }
   const later = await rxv(host.page, gp, 3000);
   console.log(`  45 s later: still 720p, host gets ${fv(later)}`);
-  assert.ok(later.h <= 720 && later.fps >= base.h * BAR, '720p at the earlier frame rate');
+  assert.ok(later.h <= 720 && later.fps >= base.h * BAR, `720p at the earlier frame rate (${fv(later)} vs ${base.h.toFixed(1)})`);
 });

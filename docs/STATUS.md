@@ -389,4 +389,18 @@ mouth to ear p50 78-100 ms (before: 47-51 and 79-81 ms in one run; HD does not e
 windows and the noise filter is off, so the spread is the run-to-run spread seen in the noise test). No
 `[peer]` or `[ns]` warning in any run.
 
+Full suite, 3 runs in a row on bdee761 (same command; 27 tests): **25/27, 27/27, 26/27**. Failures verbatim:
+- run 1, `latency.test.cjs:79` noise filter: `AssertionError [ERR_ASSERTION]: added mouth-to-ear delay under
+  30 ms (31 ms)` (median off 83 ms, on 114 ms; per call off 103/70/83, on 116/91/114; filter path alone
+  20.0 ms). Runs 2 and 3: added 20 and 6 ms.
+- run 1, `quality.test.cjs:191` synced slide video: `AssertionError [ERR_ASSERTION]: slide video in sync
+  within 100 ms (48, 48, 48, 48, 48, 49, 88, 142)`. Runs 2 and 3: 31-32 and 45-46 ms.
+- run 3, `quality.test.cjs:354` HD guard (forced slow HD): `AssertionError [ERR_ASSERTION]: 720p at the
+  earlier frame rate`: HD (6.0 fps) was left after 6448 ms and the 720p rate was back (20.5 fps) 8175 ms
+  later, but the last 3 s sample 45 s later was 17.3 fps against a bar of 17.34 (85 % of 20.4), i.e. one
+  frame short; the assertion now prints the numbers. The 720p rate itself varies this much on this
+  machine (720p references 15.0-20.8 fps over all HD runs).
+HD test 1 in the three runs: HD held (20.0/19.6 fps at 1080p), guard left HD, guard left HD; 720p back at
+19.8-20.0 fps. Scenario 1 passed 3 of 3 (full layer 3.9-4.5 s after the release).
+
 VP9/AV1, M6 and H.264 left out as agreed.
