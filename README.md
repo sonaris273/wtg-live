@@ -3,6 +3,7 @@
 Live sales presentation of Work and Travel Guide with a built-in video call: slides and the
 "Face to Face" view render natively in every browser, the call runs through a Rust SFU.
 
+- Hand-over to the IT team, in German (what is in here, what is still to do): `UEBERGABE_IT.md`.
 - Architecture and plan: `docs/SPEC.md`. Progress: `docs/STATUS.md`. Protocol: `docs/PROTOCOL.md`.
 - Owner guide in German: `docs/LIES_MICH.md`. Operations: `docs/OPERATIONS.md`.
 - Offer panel and price slide (provisional price formula, to be adjusted by the IT team):

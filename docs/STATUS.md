@@ -656,6 +656,9 @@ Verified in Chromium: `transition.test.cjs` now checks after every flight that n
 was left is still visible (`checkVisibility`); it failed before the fix ("#f2f div.say", "#f2f p.eyebrow",
 ...) and passes after it. `transition`, `visual`, `spots`, `offer`: 17/17. Safari: the owner re-tested
 on his Mac and confirmed that the dark moment is gone (2026-12-15); not tested here. The prototype in `legacy/app.css` has the same rule; not changed.
+Full checks on the hand-over state (2026-12-15, after the fix and the new video spots): fmt and clippy
+clean, `cargo test --workspace` 145 passed, web build within budgets, `npm test` 5/5, full e2e 47/47.
+Hand-over page for the IT team: `UEBERGABE_IT.md`.
 Two earlier guesses were taken out again, because the recording showed they were not the cause:
 `decoding="sync"` with a kept stage layer on Safari, and a second way of running the flight on Safari
 ("hole in the cover"). Kept from that round: the fix of a test race in `offer.test.cjs` (the host's
