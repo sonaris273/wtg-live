@@ -22,6 +22,9 @@ after(async () => { await browser?.close(); await legacy?.stop(); await server?.
 async function open(base, hash = '') {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 });
   await ctx.addInitScript(MANUAL_INIT);
+  // The seller's offer panel (v2, deviation 26) is minimised here, so the stage has the prototype's full
+  // size; its chip is marked data-v2 and hidden in the shots. Parity is asserted for the presentation itself.
+  await ctx.addInitScript(() => { try { localStorage.setItem('wtg-live-offer-min', 'true'); } catch { /* none */ } });
   const page = await ctx.newPage();
   await page.goto(base + '/' + hash);
   return page;
@@ -95,6 +98,8 @@ test('boot logo transition key frames match the prototype', { timeout: 240000 },
 
 test('every slide matches the prototype', { timeout: 400000 }, async () => {
   for (let n = 1; n <= 19; n++) {
+    // Slide 16 is the live price slide now (deviation 26); offer.test.cjs checks how it renders.
+    if (n === 16) { console.log('  slide-16: replaced by the live price slide (deviation 26), not compared'); continue; }
     const [a, b] = await both(async base => {
       const p = await open(base, '#folie-' + n);
       await waitFor(() => p.evaluate(() => document.querySelector('#deck').classList.contains('on')), { what: 'deck on' });

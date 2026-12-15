@@ -234,6 +234,8 @@ struct Room {
     ended_calls: Vec<CallId>,
     rev: u64,
     presentation: Presentation,
+    /// The offer price the host last set in this call (deviation 26); `None` until then.
+    price: Option<Price>,
     members: BTreeMap<Pid, Participant>,
     last_activity: u64,
     empty_since: Option<u64>,
@@ -499,6 +501,16 @@ impl Server {
                 }
                 self.end_call(now, &room_id, Some(pid));
             }
+            ClientMsg::Price { price } => {
+                if role != Role::Host || status != Status::Admitted {
+                    return self.nonfatal(conn, ErrorCode::Unauthorized, None);
+                }
+                if room.price == Some(price) {
+                    return;
+                }
+                room.price = Some(price);
+                self.broadcast(&room_id, ServerMsg::Price { price });
+            }
         }
     }
 
@@ -553,6 +565,7 @@ impl Server {
                     ended_calls: vec![],
                     rev: 0,
                     presentation: Presentation::default(),
+                    price: None,
                     members: BTreeMap::new(),
                     last_activity: now.mono_ms,
                     empty_since: None,
@@ -663,6 +676,7 @@ impl Server {
                 limits: Limits { max_participants, media: self.cfg.media },
                 room: room_id.clone(),
                 epoch: self.cfg.epoch.clone(),
+                features: vec!["price".into()],
             },
         );
         if was_present {
@@ -851,6 +865,7 @@ impl Server {
             presentation: room.presentation,
             slots: p.slots.clone(),
             session,
+            price: room.price,
         };
         self.send(conn, msg);
     }
@@ -897,6 +912,7 @@ impl Server {
         }
         room.rev += 1;
         room.presentation = Presentation::default();
+        room.price = None;
         let mut sends = vec![];
         let mut guests = vec![];
         for p in room.members.values_mut().filter(|p| p.status == Status::Admitted) {

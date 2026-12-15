@@ -21,7 +21,9 @@ export const hooks: {
   key: ((e: KeyboardEvent) => boolean) | null;
   /** In a call: seconds since slide `i` began on the call's shared clock (synced slide video), else null. */
   videoClock: ((i: number) => number | null) | null;
-} = { change: null, idle: null, cam: null, camOn: null, mic: null, boot: null, key: null, videoClock: null };
+  /** Presenter: the offer price changed (computed figures only; deviation 26). */
+  price: ((p: import('../offer/formula').PriceFigures) => void) | null;
+} = { change: null, idle: null, cam: null, camOn: null, mic: null, boot: null, key: null, videoClock: null, price: null };
 
 export const emit = (st: ChangeEvent): void => { if (hooks.change) hooks.change(st); };
 export const idle = (): void => { if (hooks.idle) setTimeout(hooks.idle, 0); };

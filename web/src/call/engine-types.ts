@@ -10,7 +10,7 @@ media: boolean,
 /**
  * Random seed for backoff jitter.
  */
-seed: number, red: boolean, simulcast: boolean, } | { "type": "connect" } | { "type": "knock" } | { "type": "admit", pid: Pid, } | { "type": "deny", pid: Pid, } | { "type": "present", slide: number, mode: Mode, how: How, } | { "type": "media_state", mic: boolean, cam: boolean, } | { "type": "name", name: string, } | { "type": "layout", tiles: Array<Tile>, } | { "type": "hangup" } | { "type": "unload" } | { "type": "retry" } | { "type": "ws_opened" } | { "type": "ws_message", text: string, } | { "type": "ws_closed" } | { "type": "timer", id: string, } | { "type": "online" } | { "type": "visibility", visible: boolean, } | { "type": "offer_ready", gen: number, sdp: string, } | { "type": "negotiation_failed", gen: number, } | { "type": "pc_state", state: string, } | { "type": "stats", s: StatsSample, local: LocalStats, } | { "type": "first_audio", ms: number, };
+seed: number, red: boolean, simulcast: boolean, } | { "type": "connect" } | { "type": "knock" } | { "type": "admit", pid: Pid, } | { "type": "deny", pid: Pid, } | { "type": "present", slide: number, mode: Mode, how: How, } | { "type": "media_state", mic: boolean, cam: boolean, } | { "type": "name", name: string, } | { "type": "price", price: Price, } | { "type": "layout", tiles: Array<Tile>, } | { "type": "hangup" } | { "type": "unload" } | { "type": "retry" } | { "type": "ws_opened" } | { "type": "ws_message", text: string, } | { "type": "ws_closed" } | { "type": "timer", id: string, } | { "type": "online" } | { "type": "visibility", visible: boolean, } | { "type": "offer_ready", gen: number, sdp: string, } | { "type": "negotiation_failed", gen: number, } | { "type": "pc_state", state: string, } | { "type": "stats", s: StatsSample, local: LocalStats, } | { "type": "first_audio", ms: number, };
 
 export type LocalStats = { 
 /**
@@ -84,7 +84,7 @@ captureHeight: number,
  */
 audioBitrate: number, };
 
-export type Command = { "cmd": "ws_open", url: string, } | { "cmd": "ws_send", text: string, } | { "cmd": "ws_close" } | { "cmd": "set_timer", id: string, ms: number, } | { "cmd": "cancel_timer", id: string, } | { "cmd": "store", key: string, value: string | null, } | { "cmd": "view", view: View, } | { "cmd": "present", slide: number, mode: Mode, how: How, at: bigint, } | { "cmd": "joined", first: boolean, } | { "cmd": "toast", key: string, name: string | null, } | { "cmd": "slots", map: Array<SlotBinding>, } | { "cmd": "speakers", list: Array<Speaker>, } | { "cmd": "quality", list: Array<QualityRow>, } | { "cmd": "pc_create", iceServers: Array<IceServer>, red: boolean, simulcast: boolean, } | { "cmd": "pc_offer", gen: number, iceRestart: boolean, slots: number, } | { "cmd": "pc_answer", sdp: string, gen: number, } | { "cmd": "pc_close" } | { "cmd": "pc_send_active", active: boolean, } | { "cmd": "pc_publish", layers: Array<LayerCtl>, 
+export type Command = { "cmd": "ws_open", url: string, } | { "cmd": "ws_send", text: string, } | { "cmd": "ws_close" } | { "cmd": "set_timer", id: string, ms: number, } | { "cmd": "cancel_timer", id: string, } | { "cmd": "store", key: string, value: string | null, } | { "cmd": "view", view: View, } | { "cmd": "present", slide: number, mode: Mode, how: How, at: bigint, } | { "cmd": "price", price: Price | null, } | { "cmd": "joined", first: boolean, } | { "cmd": "toast", key: string, name: string | null, } | { "cmd": "slots", map: Array<SlotBinding>, } | { "cmd": "speakers", list: Array<Speaker>, } | { "cmd": "quality", list: Array<QualityRow>, } | { "cmd": "pc_create", iceServers: Array<IceServer>, red: boolean, simulcast: boolean, } | { "cmd": "pc_offer", gen: number, iceRestart: boolean, slots: number, } | { "cmd": "pc_answer", sdp: string, gen: number, } | { "cmd": "pc_close" } | { "cmd": "pc_send_active", active: boolean, } | { "cmd": "pc_publish", layers: Array<LayerCtl>, 
 /**
  * Send the top layer at 1080p (spec 9.4, HD mode).
  */
@@ -193,6 +193,32 @@ layer: string,
  * Server-side downlink estimate for this participant, kbit/s.
  */
 est: number | null, };
+
+export type Price = { 
+/**
+ * Full price incl. VAT, euro cents.
+ */
+total: number, 
+/**
+ * Offered price incl. VAT, euro cents (at most `total`).
+ */
+offer: number, 
+/**
+ * Monthly instalment for `offer`, whole euros.
+ */
+monthly: number, 
+/**
+ * Monthly instalment for `total`, whole euros (shown struck through).
+ */
+listMonthly: number, 
+/**
+ * Number of instalments.
+ */
+months: number, 
+/**
+ * Effective annual interest of the instalments, tenths of a percent.
+ */
+aprTenths: number, };
 
 export type ErrorCode = "room_not_found" | "room_full" | "lobby_full" | "denied" | "unauthorized" | "proto_version" | "rate_limited" | "duplicate_session" | "bad_message" | "call_ended" | "server_busy" | "internal";
 

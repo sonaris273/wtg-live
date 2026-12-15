@@ -9,6 +9,8 @@ import { audioCtx, buildSend, deviceHooks, getMedia, M, mediaError, nsState, sto
 import { loadEngine, Shell } from './engine';
 import type { Banner, Command, KnockCard, Member, QualityRow, View } from './engine-types';
 import { peer } from './peer';
+import { computePrice, defaultInput, type PriceFigures } from '../offer/formula';
+import { setPrice } from '../offer/slide';
 
 const BUILD = (import.meta.env.VITE_BUILD as string | undefined) ?? 'dev';
 // eslint-disable-next-line no-control-regex
@@ -16,7 +18,7 @@ const nameOk = (v: unknown): string => String(v == null ? '' : v).replace(/[\u00
 
 /* ---------- Who am I, which room ---------- */
 const path = /^\/r\/([a-z0-9-]{12,20})\/?$/i.exec(location.pathname);
-const ROLE: 'host' | 'guest' = path ? 'guest' : 'host';
+export const ROLE: 'host' | 'guest' = path ? 'guest' : 'host';
 interface HostInfo { token: string; room: string; display: string }
 const hostInfo = (): HostInfo | null => {
   const h = store.get<HostInfo | null>('host', null);
@@ -46,6 +48,8 @@ let pendingEnter = false;
 let joinAt = 0;
 /** The host clicked "Call starten" on this page (as opposed to returning after a reload). */
 let startedHere = false;
+/** Presenter: the last offer price from the panel (re-sent to every new engine). */
+let lastPrice: PriceFigures | null = null;
 
 /* ---------- People: big cards in Face to Face, small circles next to the slides ---------- */
 interface Person {
@@ -268,6 +272,7 @@ function startEngine(): void {
     build: BUILD, media: peer.supported(), seed, red: true, simulcast: true,
   });
   shell.handle({ type: 'media_state', mic: M.mic && M.hasA, cam: M.cam && M.hasV });
+  if (lastPrice) shell.handle({ type: 'price', price: lastPrice });
   shell.handle({ type: 'connect' });
 }
 
@@ -280,6 +285,7 @@ function onCommand(c: Command): void {
     case 'view': render(c.view); break;
     case 'present': if (ROLE === 'guest') videoAnchor = { i: c.slide, at: Number(c.at) }; present(c.slide, c.mode, c.how); break;
     case 'joined': onJoined(c.first); break;
+    case 'price': if (ROLE === 'guest') setPrice(c.price ?? computePrice(defaultInput())); break;
     case 'toast': toastKey(c.key, c.name); break;
     case 'quality': quality(c.list); break;
     case 'reload': location.reload(); break;
@@ -660,6 +666,7 @@ export function init(app: AppApi): void {
   };
   hooks.idle = () => { view(); tryApply(); };
   hooks.videoClock = videoClock;
+  if (ROLE === 'host') hooks.price = p => { lastPrice = p; shell?.handle({ type: 'price', price: p }); };
   hooks.mic = toggleMic;
   hooks.cam = () => void toggleCamCall();
   hooks.camOn = () => M.cam && M.hasV;

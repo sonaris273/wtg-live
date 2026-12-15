@@ -202,6 +202,47 @@ export const de = {
     relay: 'Umweg',
     grade: { good: 'gut', ok: 'okay', weak: 'schwach' } as Record<string, string>,
   },
+  // The seller's offer panel (only on the presenter's page) and the live price slide (slide 16).
+  // Labels as on the IT team's page "Angebot erstellen".
+  offer: {
+    panelAria: 'Angebot (nur für dich sichtbar)',
+    title: 'Angebot erstellen',
+    onlyYou: 'Nur du siehst das',
+    minimise: 'Angebot verkleinern',
+    restore: 'Angebot öffnen',
+    personal: 'Persönliche Daten',
+    age: 'Alter (Jahre) *',
+    ageHint: 'Zwischen 18 und 35 Jahren',
+    ageBad: 'Zwischen 18 und 35 Jahren – zählt so nicht für den Preis',
+    quals: 'Qualifikationen',
+    levels: {
+      work: { label: 'Arbeitserfahrung', min: '1 (Keine)', max: '10 (Experte)' },
+      degree: { label: 'Abschluss / Ausbildung', min: '1 (Grundschule)', max: '10 (Promotion)' },
+      skill: { label: 'Kompetenzlevel', min: '1 (Anfänger)', max: '10 (Experte)' },
+      english: { label: 'Englischlevel', min: '1 (Grundkenntnisse)', max: '10 (Muttersprachler)' },
+    } as Record<string, { label: string; min: string; max: string }>,
+    of10: (v: number) => `${v}/10`,
+    unconfirmed: 'Preisformel noch nicht bestätigt – vorläufig. Nenn den Preis noch nicht verbindlich.',
+    reset: 'Zurücksetzen',
+    perMonthShort: (eur: number) => `${eur} €/Monat`,
+    // Price card (everyone sees it on slide 16)
+    eyebrow: 'Nur für dich gerechnet',
+    h1: 'Individuelle',
+    h2: 'Kalkulation',
+    lead: 'Kein Paketpreis von der Stange. Dein Abflug, deine Route, dein Job, dein Preis.',
+    yourPrice: 'Dein Preis',
+    listMonthly: (eur: number) => `${eur} €/Monat`,
+    perMonth: '/Monat',
+    inclVat: 'inkl. MwSt.',
+    instalments: (n: number) => `In ${n} Monatsraten oder auf einmal zahlbar`,
+    apr: (pct: string) => `Bei Ratenzahlung: eff. Jahreszins ~${pct} %`,
+    valid: 'Gültig für deinen gesamten Aufenthalt',
+    total: 'Gesamtpreis',
+    yourOffer: 'Dein Angebot',
+    youSave: 'Du sparst',
+    savePct: (pct: string) => `−${pct} %`,
+    foot: 'Einmalig · Kein Abo · Alles drin',
+  },
 } as const;
 
 export type De = typeof de;

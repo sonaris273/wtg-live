@@ -272,6 +272,55 @@ fn presentation_is_broadcast_with_rev_and_in_snapshot() {
     assert_eq!(snap.map(|p| (p.slide, p.mode)), Some((4, Mode::F2f)));
 }
 
+fn joined_price(out: &[Output], conn: ConnId) -> Option<Option<Price>> {
+    sent(out, conn).into_iter().find_map(|m| match m {
+        ServerMsg::Joined { price, .. } => Some(price),
+        _ => None,
+    })
+}
+
+#[test]
+fn price_is_host_only_broadcast_without_rev_and_in_snapshot_until_the_call_ends() {
+    let mut h = H::new();
+    let (room, _, _, _) = host_live(&mut h, 1);
+    let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
+    let p = Price { total: 119_900, offer: 93_233, monthly: 83, list_monthly: 107, months: 12, apr_tenths: 130 };
+    // A guest cannot set it.
+    let out = h.msg(2, ClientMsg::Price { price: p });
+    assert_eq!(error_code(&out, 2), Some(ErrorCode::Unauthorized));
+    let start = h.log.len();
+    let out = h.msg(1, ClientMsg::Price { price: p });
+    assert_eq!(sent(&out, 2), vec![ServerMsg::Price { price: p }]);
+    // The same price again is not re-sent; prices carry no rev (no gap for older clients).
+    let out = h.msg(1, ClientMsg::Price { price: p });
+    assert!(sent(&out, 2).is_empty());
+    h.msg(1, ClientMsg::Present { slide: 15, mode: Mode::Deck, how: How::Jump });
+    let revs: Vec<u64> = sent(&h.log[start..], 2).iter().filter_map(|m| m.rev()).collect();
+    assert_eq!(revs.len(), 1, "{revs:?}");
+    // A late joiner gets it in the snapshot.
+    let out = h.hello(3, &room, "Ben", None);
+    let (bpid, _) = welcome(&out, 3);
+    h.msg(3, ClientMsg::Knock);
+    let out = h.msg(1, ClientMsg::Admit { pid: bpid });
+    assert_eq!(joined_price(&out, 3), Some(Some(p)));
+    // A new call starts without a price.
+    h.msg(1, ClientMsg::End);
+    let out = h.msg(1, ClientMsg::Knock);
+    assert_eq!(joined_price(&out, 1), Some(None));
+}
+
+#[test]
+fn welcome_announces_the_price_feature() {
+    let mut h = H::new();
+    let (room, _) = h.room();
+    let out = h.hello(1, &room, "Anna", None);
+    let f = sent(&out, 1).into_iter().find_map(|m| match m {
+        ServerMsg::Welcome { features, .. } => Some(features),
+        _ => None,
+    });
+    assert_eq!(f, Some(vec!["price".to_string()]));
+}
+
 #[test]
 fn revs_are_contiguous_for_each_member() {
     let mut h = H::new();

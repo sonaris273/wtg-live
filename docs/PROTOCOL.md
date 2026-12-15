@@ -41,17 +41,18 @@ error code is missing here.
 | `end` | — | host ends the call for everyone |
 | `ping` | `ts` | client clock in ms |
 | `name` | `name` | display name change |
+| `price` | `price: {total, offer, monthly, listMonthly, months, aprTenths}` | host only, admitted; the offer price on the price slide (see "Offer price" below). Sent only to servers whose `welcome.features` contains `price` |
 
 ## Server → client
 
 | `t` | Fields | Notes |
 |-----|--------|-------|
-| `welcome` | `pid`, `session`, `role`, `iceServers`, `serverTime`, `limits{maxParticipants, media}`, `room`, `epoch` | first answer to `hello`; `epoch` identifies the server process: a client that sees a new epoch rebuilds its media transport |
+| `welcome` | `pid`, `session`, `role`, `iceServers`, `serverTime`, `limits{maxParticipants, media}`, `room`, `epoch`, `features?` | first answer to `hello`; `epoch` identifies the server process: a client that sees a new epoch rebuilds its media transport; `features`: optional protocol features this server understands (currently `price`), absent on older servers |
 | `waiting` | `hostOnline` | the guest is in the green room or has knocked |
 | `knock` | `pid`, `name` | to the host: someone wants in |
 | `knock_gone` | `pid` | to the host: the knock card can go |
 | `denied` | — | to the guest; the socket stays open so the guest can knock again |
-| `joined` | `rev`, `call`, `roster[]`, `presentation`, `slots[]`, `session` | full snapshot; also on resume and after `sync` |
+| `joined` | `rev`, `call`, `roster[]`, `presentation`, `slots[]`, `session`, `price?` | full snapshot; also on resume and after `sync`; `price` only once the host has set one in this call |
 | `roster` | `rev`, `joined[]`, `left[{pid, reason}]`, `updated[]` | delta; members are `{pid, name, role, mic, cam, conn}` |
 | `slots` | `rev`, `map: [{slot, pid}]` | per receiver: which participant is on which receive slot; full map, not a delta |
 | `answer` | `sdp`, `gen` | SDP answer from the SFU |
@@ -64,6 +65,24 @@ error code is missing here.
 | `ended` | `by` | the call is over |
 | `pong` | `ts`, `serverTime` | echo of `ping.ts`; used for the clock offset |
 | `quality` | `list: [{pid, s, layer, est}]` | host only, every 5 s, for the presenter overlay (Shift+D) |
+| `price` | `price: {total, offer, monthly, listMonthly, months, aprTenths}` | to everyone in the call when the host changes the offer price; no `rev` |
+
+## Offer price (additive, deviation 26)
+
+The presenter sets the buyer's qualifications in a panel only his page has; his browser computes the
+price and sends only the figures: `total` and `offer` in euro cents, `monthly` and `listMonthly` in whole
+euros, `months` (instalments) and `aprTenths` (effective annual interest in tenths of a percent). The
+inputs (qualification levels, age) are never sent. The server checks the bounds (`offer <= total <=
+10,000,000`, `monthly`, `listMonthly <= 1,000,000`, `1 <= months <= 120`, `aprTenths <= 1000`; else
+`bad_message`), stores the last price for the call (reset when the call ends) and forwards it to every
+admitted participant, including the host. `joined` carries it, so late joiners and reloading guests see
+the current price; a host whose own price differs from the snapshot re-sends it after `joined` (as with
+`present`), which also restores it after a server restart.
+
+Compatibility: `price` carries no `rev`, so an older client that ignores the unknown type sees no
+revision gap; it ignores the unknown `joined.price` and `welcome.features` fields. A newer client sends
+`price` only when `welcome.features` contains `price`, so an older server never sees it (it would answer
+`bad_message`, and repeated bad messages close the socket).
 
 ## Error codes
 

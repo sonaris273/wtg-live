@@ -177,6 +177,10 @@ pub enum ClientMsg {
     Name {
         name: String,
     },
+    /// Host: the offer price on the price slide changed.
+    Price {
+        price: Price,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -223,6 +227,38 @@ pub struct Presentation {
     pub at: u64,
 }
 
+/// The offer price shown on the price slide (spec 13, deviation 26). Only computed figures: the
+/// presenter's inputs (qualifications, age) never leave his browser.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Price {
+    /// Full price incl. VAT, euro cents.
+    pub total: u32,
+    /// Offered price incl. VAT, euro cents (at most `total`).
+    pub offer: u32,
+    /// Monthly instalment for `offer`, whole euros.
+    pub monthly: u32,
+    /// Monthly instalment for `total`, whole euros (shown struck through).
+    pub list_monthly: u32,
+    /// Number of instalments.
+    pub months: u32,
+    /// Effective annual interest of the instalments, tenths of a percent.
+    pub apr_tenths: u32,
+}
+
+impl Price {
+    /// Bounds a client-sent price must meet.
+    pub fn valid(&self) -> bool {
+        self.total <= 10_000_000
+            && self.offer <= self.total
+            && self.monthly <= 1_000_000
+            && self.list_monthly <= 1_000_000
+            && (1..=120).contains(&self.months)
+            && self.apr_tenths <= 1000
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -263,6 +299,9 @@ pub enum ServerMsg {
         /// Identifies the server process. A client that sees it change rebuilds its media transport.
         #[serde(default)]
         epoch: String,
+        /// Optional protocol features this server understands (`price`). Absent on older servers.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        features: Vec<String>,
     },
     Waiting {
         host_online: bool,
@@ -282,6 +321,9 @@ pub enum ServerMsg {
         presentation: Presentation,
         slots: Vec<SlotBinding>,
         session: String,
+        /// The current offer price, once the host has set one in this call.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        price: Option<Price>,
     },
     Roster {
         rev: u64,
@@ -337,6 +379,11 @@ pub enum ServerMsg {
     Quality {
         list: Vec<QualityRow>,
     },
+    /// The offer price changed. Carries no `rev`: it is a full state on its own, so older clients
+    /// that ignore it see no revision gap.
+    Price {
+        price: Price,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -377,6 +424,7 @@ pub const CLIENT_TYPES: &[&str] = &[
     "end",
     "ping",
     "name",
+    "price",
 ];
 /// Every server message type, for the protocol document check.
 pub const SERVER_TYPES: &[&str] = &[
@@ -398,6 +446,7 @@ pub const SERVER_TYPES: &[&str] = &[
     "ended",
     "pong",
     "quality",
+    "price",
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -444,6 +493,7 @@ fn validate(m: &ClientMsg) -> Result<(), ParseError> {
         ClientMsg::Leave { reason } => reason.len() <= 64,
         ClientMsg::Ping { ts } => ts.is_finite(),
         ClientMsg::Name { name } => name.len() <= 400,
+        ClientMsg::Price { price } => price.valid(),
         ClientMsg::Stats { s } => [&s.cand, &s.relay, &s.qlr, &s.grade_up, &s.grade_down, &s.browser]
             .iter()
             .all(|f| f.as_ref().is_none_or(|v| v.len() <= 16)),
@@ -518,6 +568,24 @@ mod tests {
         let huge = "x".repeat(MAX_FRAME_BYTES + 1);
         assert_eq!(parse_client(&huge), Err(ParseError::TooLarge));
         assert_eq!(parse_client(r#"{"t":"present","slide":5000,"mode":"deck"}"#), Err(ParseError::Invalid));
+    }
+
+    #[test]
+    fn price_is_bounded_and_round_trips() {
+        let j = r#"{"t":"price","price":{"total":119900,"offer":93233,"monthly":83,"listMonthly":107,"months":12,"aprTenths":130}}"#;
+        let m = parse_client(j).unwrap();
+        let ClientMsg::Price { price } = m else { panic!("{m:?}") };
+        assert_eq!((price.total, price.offer, price.list_monthly, price.apr_tenths), (119900, 93233, 107, 130));
+        let over =
+            r#"{"t":"price","price":{"total":100,"offer":101,"monthly":1,"listMonthly":1,"months":12,"aprTenths":0}}"#;
+        assert_eq!(parse_client(over), Err(ParseError::Invalid));
+        let months =
+            r#"{"t":"price","price":{"total":100,"offer":10,"monthly":1,"listMonthly":1,"months":0,"aprTenths":0}}"#;
+        assert_eq!(parse_client(months), Err(ParseError::Invalid));
+        assert_eq!(parse_client(r#"{"t":"price","price":{"total":-1}}"#), Err(ParseError::Invalid));
+        let s = ServerMsg::Price { price }.to_json();
+        assert!(s.starts_with(r#"{"t":"price","price":{"total":119900"#), "{s}");
+        assert_eq!(ServerMsg::Price { price }.rev(), None);
     }
 
     #[test]

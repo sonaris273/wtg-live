@@ -66,6 +66,10 @@ pub struct Engine {
     sync_sent_for: Option<u64>,
     /// Host: the local presentation (source of truth).
     presentation: Option<(u32, Mode, How)>,
+    /// Host: the local offer price (source of truth; the inputs behind it stay in the page).
+    price: Option<wtg_proto::Price>,
+    /// The server understands `price` (`welcome.features`).
+    server_price: bool,
     mic: bool,
     cam: bool,
     layout: Option<Vec<Tile>>,
@@ -132,6 +136,8 @@ impl Engine {
             rev: 0,
             sync_sent_for: None,
             presentation: None,
+            price: None,
+            server_price: false,
             mic: false,
             cam: false,
             layout: None,
@@ -340,6 +346,15 @@ impl Engine {
                 self.presentation = Some((slide, mode, how));
                 if self.is_host() && self.admitted {
                     self.send(ClientMsg::Present { slide, mode, how });
+                }
+            }
+            Input::Price { price } => {
+                if self.price == Some(price) {
+                    return;
+                }
+                self.price = Some(price);
+                if self.is_host() && self.admitted && self.server_price {
+                    self.send(ClientMsg::Price { price });
                 }
             }
             Input::MediaState { mic, cam } => {
@@ -794,7 +809,18 @@ impl Engine {
 
     fn server(&mut self, m: ServerMsg) {
         match m {
-            ServerMsg::Welcome { pid, session, role, ice_servers, server_time: _, limits, room: _, epoch } => {
+            ServerMsg::Welcome {
+                pid,
+                session,
+                role,
+                ice_servers,
+                server_time: _,
+                limits,
+                room: _,
+                epoch,
+                features,
+            } => {
+                self.server_price = features.iter().any(|f| f == "price");
                 self.on_welcome(pid, session, role, ice_servers, limits.media, epoch)
             }
             ServerMsg::Waiting { host_online } => {
@@ -821,8 +847,20 @@ impl Engine {
                 // The server closes this socket; continue in the green room on a new one.
                 self.reopen();
             }
-            ServerMsg::Joined { rev, call: _, roster, presentation, slots, session } => {
-                self.on_joined(rev, roster, presentation, slots, session)
+            ServerMsg::Joined { rev, call: _, roster, presentation, slots, session, price } => {
+                self.on_joined(rev, roster, presentation, slots, session);
+                if self.is_host() {
+                    if let Some(mine) = self.price.filter(|p| Some(*p) != price && self.server_price) {
+                        self.send(ClientMsg::Price { price: mine });
+                    }
+                } else {
+                    self.out.push(Command::Price { price });
+                }
+            }
+            ServerMsg::Price { price } => {
+                if self.admitted && !self.is_host() {
+                    self.out.push(Command::Price { price: Some(price) });
+                }
             }
             ServerMsg::Roster { rev, joined, left, updated } => {
                 if !self.accept_rev(rev) {

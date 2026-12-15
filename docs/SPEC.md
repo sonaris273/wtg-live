@@ -683,6 +683,8 @@ message in `i18n/de.ts` and to one engine transition. The mapping is tested for 
 - Late joiners and reconnecting clients get the state in the `joined` snapshot.
 - If the host is offline the state stays as it is.
 - M5: slide videos start in sync using the server timestamp and the clock offset, within about 100 ms.
+- Offer price (deviation 26): slide 16 shows a live price card; the presenter sets the inputs in a panel
+  only his page has, and the computed figures travel as `price` (stored with the call, in `joined`).
 
 ## 14. Security and privacy
 
@@ -961,3 +963,23 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     measured with a test camera on a machine without hardware video support (there 1080p cost frame rate
     in most runs, and the 2 Mbit/s leave rule fired without need in about 1 run of 10), not with real
     cameras.
+26. **Seller-only offer panel and a live price slide (slide 16)**, added at the owner's request (13). The
+    presenter's page (never a guest page) has a panel on the left: age and four qualification sliders
+    1–10, labelled as on the IT team's CRM page "Angebot erstellen". The price is computed in the
+    presenter's browser by `web/src/offer/formula.ts`; only the figures (`total`, `offer`, `monthly`,
+    `listMonthly`, `months`, `aprTenths`) are sent, as the additive message `price` (`docs/PROTOCOL.md`).
+    The server bounds-checks them, keeps the last one per call (reset when the call ends) and puts it in
+    `joined`; `price` carries no `rev`, and a client sends it only if `welcome.features` lists `price`, so
+    older clients and servers are unaffected. The panel is 240–300 px wide (19.5 % of the window); while it
+    is open the stage, Face to Face, the control bar, the progress bar and the call status move into the
+    remaining area; minimised it is a chip with the monthly price at the bottom left. Keys typed into its
+    inputs do not reach the presentation; a slider set with the mouse gives the keyboard back at once.
+    **The formula is a hypothesis, not the IT team's rule**: base 1.199,00 €, up to 150 € discount per
+    slider (linear from level 1 to 10), 12 instalments at 13 % effective annual interest; it reproduces the
+    one screenshot available (all at 5, no age: 932,33 €, 266,67 €, 22,2 %, 83 and 107 €/month) and
+    nothing more. The age rule (up to 60 € more off at 18, nothing at 35, none outside 18–35 or without an
+    age) was made up because the owner wants every input to change the price. The panel shows a
+    seller-only "not confirmed" note until `FORMULA_CONFIRMED` is set. Visual parity: slide 16 is no
+    longer compared with the prototype (it replaces the prototype's static image), and the parity test
+    runs with the panel minimised (its chip is `data-v2`), so the presentation itself is still compared;
+    the overview grid keeps the prototype's thumbnail of slide 16.

@@ -431,3 +431,47 @@ Open on HD: the leave rule's false trigger is not fixed (it would need a probe b
 cameras and machines with hardware video support is not measured. Still flaky at low rates in the earlier
 three-run series, not touched here: noise-filter delay (31 ms once against 30), slide-video sync (142 ms
 once against 100), the last frame-rate sample of the forced guard test (17.3 fps once against 17.34).
+
+## Offer panel and live price slide (deviation 26, 2026-12-15)
+
+**The price formula is provisional, not the IT team's rule.** It is a hypothesis fitted to one screenshot
+of their "Angebot erstellen" page (all sliders at 5, no age); the age rule is invented. Do not quote the
+price as binding until the IT team has confirmed or replaced it (`web/src/offer/README.md`, German).
+
+Done and verified:
+- Formula module `web/src/offer/formula.ts`: one named constant per input (`BASE_CENTS`, a maximum discount
+  per slider in `MAX_DISCOUNT_CENTS`, `AGE_MAX_DISCOUNT_CENTS`, `AGE_MIN`/`AGE_MAX`, `MONTHS`, `APR`) and
+  `FORMULA_CONFIRMED` for the seller-only "not confirmed" note. Unit test (`cd web && npm test`, 4 tests
+  pass): reproduces the screenshot's 1.199,00 €, 932,33 €, 266,67 €, 22,2 %, 83 and 107 €/month; slider
+  ends and per-slider weights; age none / 35 / 18 / out of range / not a whole number; formatting.
+- Protocol, additive (`docs/PROTOCOL.md`): client and server message `price` with the six computed figures
+  only, `joined.price`, `welcome.features: ["price"]`. Unit tests: `price_is_bounded_and_round_trips`
+  (proto), `price_is_host_only_broadcast_without_rev_and_in_snapshot_until_the_call_ends` and
+  `welcome_announces_the_price_feature` (room), `host_sends_price_only_when_admitted_and_the_server_knows_it_guests_show_it`
+  (engine; also: an older server without the feature never gets `price`). `cargo test --workspace` and
+  `cargo test -p wtg-core --features ts` pass; fmt and clippy clean.
+- Panel and slide: `web/src/offer/panel.ts` (created only when the page is not a guest link `/r/…`),
+  `web/src/offer/slide.ts` (slide 16 rebuilt as a live price card for everyone, figures tween in 550 ms),
+  styles at the end of `web/src/styles/app.css`, strings in `de.ts` under `offer`.
+- e2e `e2e/offer.test.cjs` (media stubbed), 5 tests, all pass:
+  - a guest page has no panel element (nor its labels); no WebSocket frame the guest receives, and none
+    the host sends, contains `age`, `levels` or a slider key; every `price` message has exactly the six
+    figure keys;
+  - the presenter moves a slider → the guest's slide 16 has the new figures after 4-5 ms and shows the
+    settled numbers after ~550 ms (the tween), on loopback;
+  - a late joiner gets the price in `joined`; a guest reload and a presenter reload keep it; the presenter
+    keeps his age and slider values after reloading (localStorage) and the price stays live;
+  - at 1440x900 the panel is 281 px, the stage 1159x652 to its right (16:9, nothing covered), the control
+    bar centred under the stage; minimised: chip 123x40 at the bottom left, stage 1440x810, chip and
+    control bar do not overlap; the state survives a reload; one click restores; Face to Face starts right
+    of the panel; in a call the stage sits between panel and camera rail (1440x900: 295-1210 px);
+  - arrow keys, Space, B, G, PageDown in a focused slider or the age field do not change the slide; a
+    slider set with the mouse gives the keys back (the next ArrowRight pages, the slider stays);
+  - the price slide has nothing outside its card or slide and nothing overflowing at 1920x1080 and
+    800x450 (guest), and at 1440x900 and 960x600 with the panel (host), panel included; screenshots are
+    written to the test scratch directory.
+- Visual parity (`e2e/visual.test.cjs`) passes with the panel minimised (chip hidden as `data-v2`);
+  slide 16 is not compared any more because it replaces the prototype's image (deviation 26).
+
+Not verified: other browsers than Chromium; touch devices (a swipe on a slider is kept from paging the
+slides by code, not tested); a real CRM price rule.

@@ -17,7 +17,7 @@ pub use quality::Grade;
 
 use serde::{Deserialize, Serialize};
 use wtg_proto::{
-    How, IceServer, LayerCtl, Member, Mode, Pid, QualityRow, Role, SlotBinding, Speaker, StatsSample, Tile,
+    How, IceServer, LayerCtl, Member, Mode, Pid, Price, QualityRow, Role, SlotBinding, Speaker, StatsSample, Tile,
 };
 
 /// Reconnect backoff bounds (spec 12.2).
@@ -78,6 +78,10 @@ pub enum Input {
     },
     Name {
         name: String,
+    },
+    /// Host: the offer price changed (only the computed figures, deviation 26).
+    Price {
+        price: Price,
     },
     Layout {
         tiles: Vec<Tile>,
@@ -268,6 +272,10 @@ pub enum Command {
         how: How,
         at: u64,
     },
+    /// Show this offer price on the price slide (guests; `None`: the host has not set one in this call).
+    Price {
+        price: Option<Price>,
+    },
     /// Entered the call (`first`: for the first time on this page).
     Joined {
         first: bool,
@@ -355,6 +363,7 @@ pub fn typescript() -> String {
         <wtg_proto::Speaker as TS>::decl(&cfg),
         <wtg_proto::LayerCtl as TS>::decl(&cfg),
         <wtg_proto::QualityRow as TS>::decl(&cfg),
+        <wtg_proto::Price as TS>::decl(&cfg),
         <wtg_proto::ErrorCode as TS>::decl(&cfg),
     ];
     let mut out = String::from(

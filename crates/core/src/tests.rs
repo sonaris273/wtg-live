@@ -225,6 +225,55 @@ fn guest_applies_presentation_host_keeps_its_own() {
     assert!(!has(&c, |c| matches!(c, Command::Present { .. })));
 }
 
+fn price(offer: u32) -> wtg_proto::Price {
+    wtg_proto::Price { total: 119_900, offer, monthly: 83, list_monthly: 107, months: 12, apr_tenths: 130 }
+}
+
+#[test]
+fn host_sends_price_only_when_admitted_and_the_server_knows_it_guests_show_it() {
+    // A server without the feature (older): never sent.
+    let mut h = H::new(false, None, Some("HT"));
+    h.welcome("host", false, false);
+    h.i(Input::Knock);
+    h.joined(1, vec![member(ME, "host", "Tim")]);
+    let c = h.i(Input::Price { price: price(93_233) });
+    assert!(sent(&c).is_empty(), "older server: no price message");
+
+    // With the feature: set before the call, sent after joined; changes sent once.
+    let mut h = H::new(false, None, Some("HT"));
+    h.i(Input::Connect);
+    h.i(Input::WsOpened);
+    h.srv(json!({"t":"welcome","pid":ME,"session":tok(false),"role":"host","iceServers":[],"serverTime":5000,
+        "limits":{"maxParticipants":8,"media":false},"room":ROOM,"epoch":"e1","features":["price"]}));
+    let c = h.i(Input::Price { price: price(93_233) });
+    assert!(sent(&c).is_empty(), "not in the call yet");
+    h.i(Input::Knock);
+    let c = h.joined(1, vec![member(ME, "host", "Tim")]);
+    assert_eq!(sent(&c).iter().filter(|m| m["t"] == "price").count(), 1, "host sends its price after joined");
+    let c = h.i(Input::Price { price: price(90_000) });
+    let m = sent(&c);
+    assert_eq!(m.len(), 1);
+    assert_eq!(m[0]["price"]["offer"], 90_000);
+    assert_eq!(m[0]["price"].as_object().map(|o| o.len()), Some(6), "only the six computed figures: {m:?}");
+    assert!(sent(&h.i(Input::Price { price: price(90_000) })).is_empty(), "unchanged price not re-sent");
+    // A snapshot that already has the host's price: nothing re-sent.
+    let c = h.srv(json!({"t":"joined","rev":3,"call":"cccccccccccc","roster":[member(ME, "host", "Tim")],
+        "presentation":{"slide":4,"mode":"deck","how":"step","at":123},"slots":[],"session":tok(true),
+        "price":{"total":119900,"offer":90000,"monthly":83,"listMonthly":107,"months":12,"aprTenths":130}}));
+    assert!(sent(&c).iter().all(|m| m["t"] != "price"));
+
+    // Guest: snapshot without price means "default"; then live updates.
+    let mut h = H::new(false, None, None);
+    h.welcome("guest", false, false);
+    h.i(Input::Knock);
+    let c = h.joined(1, vec![member(HOST, "host", "Tim"), member(ME, "guest", "Anna")]);
+    assert!(has(&c, |c| matches!(c, Command::Price { price: None })));
+    let c = h.srv(json!({"t":"price","price":{"total":119900,"offer":93233,"monthly":83,"listMonthly":107,"months":12,"aprTenths":130}}));
+    assert!(has(&c, |c| matches!(c, Command::Price { price: Some(p) } if p.offer == 93_233)));
+    // Guests cannot set it.
+    assert!(sent(&h.i(Input::Price { price: price(1) })).is_empty());
+}
+
 #[test]
 fn host_after_reload_adopts_server_presentation() {
     let mut h = H::new(false, Some(tok(true)), Some("HT"));
