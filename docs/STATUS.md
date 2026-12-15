@@ -591,5 +591,11 @@ Done, not verified here: Safari, Firefox and mobile browsers (touch "+" visibili
 code exists, only Chromium with a mouse was driven); the Docker image with the deck volume (the image
 build is out of scope here).
 
+Full suite, 2 runs in a row on 381fe5e (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test`,
+37 tests including the 5 admin tests): **37/37, 37/37**, no failures. Price to the guest: figures after
+21 ms and 3 ms, numbers settled after 562 and 551 ms. HD test 1 both times: the guard left HD (720p).
+Also `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test
+--workspace` and `cd web && npm run build` pass (numbers above).
+
 Open: video upload (not offered, the UI says so); pruning old versions and unused media (nothing is
 deleted automatically).
