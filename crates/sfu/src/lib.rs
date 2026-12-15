@@ -57,6 +57,19 @@ const AUDIO_REORDER: usize = 3;
 const OUTAGE_AFTER: Duration = Duration::from_secs(1);
 /// How long after a pause in sending the estimate is held (see `Peer::resume_grace`).
 const RESUME_GRACE: Duration = Duration::from_secs(2);
+/// Recovery restarts of the downlink estimator (see `allocate`): after this many rising estimates in a
+/// row, at most once per spacing.
+const RECOVER_RISES: u32 = 1;
+/// After a recovery restart its start rate is held this long (as after a pause, `RESUME_GRACE`).
+const RECOVER_HOLD: Duration = Duration::from_secs(1);
+const RECOVER_SPACING: Duration = Duration::from_secs(5);
+/// Within this window after a recovery restart, the estimator is restarted again from the new estimate
+/// whenever it has grown by RECOVER_CHAIN_GAIN since the last restart (a new pair of initial probes).
+/// A recovery restart needs a loss report within this window.
+const RECOVER_AFTER_LOSS: Duration = Duration::from_secs(20);
+const RECOVER_CHAIN: Duration = Duration::from_secs(3);
+const RECOVER_CHAIN_GAIN: f64 = 1.3;
+const RECOVER_CHAIN_STEP: Duration = Duration::from_millis(400);
 /// While the downlink estimate holds video back, a probe for more is re-armed this often.
 const PROBE_EVERY: Duration = Duration::from_secs(4);
 /// Simulcast layer names in quality order (spec 9.4); other rids sort after these in offer order.
@@ -201,6 +214,14 @@ struct Peer {
     /// After a pause in what is sent to this participant (the source's outage, everyone's camera off), the
     /// burst at resumption is no congestion evidence: until then the estimate is not lowered.
     resume_grace: Option<Instant>,
+    /// Last receiver report of more than 1 % loss on what we send, and the last recovery probe.
+    lossy_at: Option<Instant>,
+    recover_at: Option<Instant>,
+    /// Time and start rate of the last recovery restart (first or chained).
+    recover_last: Option<(Instant, u64)>,
+    /// Raw estimate at the last allocation and how many allocations in a row it rose.
+    prev_raw: u64,
+    rises: u32,
     /// As a subscriber: downlink estimate in bit/s, tile height per source, starved state.
     estimate: Option<u64>,
     tiles: BTreeMap<Pid, u32>,
@@ -608,6 +629,8 @@ impl Sfu {
                 // the receiver 90 ms of concealment each and a larger jitter buffer). Losses that RED
                 // repairs are filled from the next packet, so they need no hold.
                 .set_reordering_size_audio(AUDIO_REORDER)
+                // Receiver reports of what we send (loss) gate the estimator recovery (RECOVER_RISES).
+                .set_stats_interval(Some(Duration::from_secs(1)))
                 .enable_vp8(true)
                 // Send-side estimation of the downlink, fed by the client's transport-wide feedback,
                 // with probing towards the rate the allocation wants (spec 9.5).
@@ -649,6 +672,11 @@ impl Sfu {
                     sent: Meter::default(),
                     usable_est: BWE_INITIAL_KBPS * 1000,
                     resume_grace: None,
+                    lossy_at: None,
+                    recover_at: None,
+                    recover_last: None,
+                    prev_raw: 0,
+                    rises: 0,
                     estimate: None,
                     tiles: BTreeMap::new(),
                     weak: false,
@@ -742,6 +770,12 @@ impl Sfu {
                     }
                     Event::EgressBitrateEstimate(BweKind::Twcc { estimate, .. }) => {
                         p.estimate = Some(estimate.as_u64());
+                    }
+                    Event::MediaEgressStats(st) => {
+                        tracing::trace!(target: "wtg_sfu::alloc", %pid, loss = ?st.loss, mid = %st.mid, "egress stats");
+                        if st.loss.is_some_and(|l| l > 0.01) {
+                            p.lossy_at = Some(now);
+                        }
                     }
                     Event::MediaData(d) => {
                         self.counters.frames_in += 1;
@@ -1077,11 +1111,70 @@ impl Sfu {
         // the next allocation.
         let held_back = a.starved || a.used < a.desired;
         let mut target = desired as u64;
+        // Recovery (scenario 10): after a period of heavy loss, `str0m`'s loss-based estimator keeps the
+        // estimate low for 10-20 s although its probes already measure the free capacity (seen: probe
+        // results of 0.6-1.6 Mbit/s while the estimate stayed at 150-220 kbit/s). When video is held back
+        // and the delay-based estimate has risen for RECOVER_RISES allocations in a row (spare capacity,
+        // no queue building up) without a loss report, the estimator is restarted from the current
+        // estimate; it then runs its initial probes (3x and 6x) without the stale loss history. At most
+        // once per RECOVER_SPACING.
+        if raw > p.prev_raw {
+            p.rises += 1;
+        } else if raw < p.prev_raw {
+            p.rises = 0;
+        }
+        p.prev_raw = raw;
+        let clean = p.lossy_at.is_none_or(|t| now.saturating_duration_since(t) >= Duration::from_secs(1));
+        let spaced = p.recover_at.is_none_or(|t| now.saturating_duration_since(t) >= RECOVER_SPACING);
+        // Only after a loss episode: at the start of a call the estimate rises without one, and its own
+        // initial probes are already running.
+        let after_loss = p.lossy_at.is_some_and(|t| now.saturating_duration_since(t) < RECOVER_AFTER_LOSS);
+        if held_back && clean && after_loss && spaced && p.rises >= RECOVER_RISES && p.connected {
+            p.recover_at = Some(now);
+            p.rises = 0;
+            p.probe_at = Some(now);
+            // From at least what audio and the lowest video step need: video resumes at once, and what
+            // it sends lets the estimate (bounded by 1.5x of what is acknowledged) climb. Were the link
+            // still capped, the loss would take the estimate down again within a second.
+            let lowest = wants
+                .iter()
+                .filter(|w| w.visible)
+                .filter_map(|w| w.rates.first().map(|r| *r as f64 * if w.temporal { alloc::TL_SHARE[0] } else { 1.0 }))
+                .fold(0.0, f64::max);
+            let floor = (audio_cost + lowest * alloc::UPGRADE_HEADROOM) / BUDGET_SHARE;
+            let init = est.max(floor as u64);
+            tracing::info!(%pid, est, init, "recovery: estimator restarted");
+            p.recover_last = Some((now, init));
+            p.rtc.bwe().reset(Bitrate::bps(init));
+            // Feedback on packets lost before the release still arrives for a moment and would take the
+            // fresh estimate down at once (seen: 220 -> 175 kbit/s within 0.5 s): hold it briefly.
+            p.usable_est = init;
+            p.resume_grace = Some(now + RECOVER_HOLD);
+        } else if held_back
+            && p.connected
+            && p.recover_at.is_some_and(|t| now.saturating_duration_since(t) < RECOVER_CHAIN)
+            && let Some((at, init)) = p.recover_last
+            && now.saturating_duration_since(at) >= RECOVER_CHAIN_STEP
+            && est as f64 >= init as f64 * RECOVER_CHAIN_GAIN
+        {
+            // The restarted estimator accepts its probe results only up to about 1.5x of what is sent
+            // (seen: probes measured 1.9 Mbit/s, the estimate became 346 kbit/s at 195 kbit/s sent), and
+            // little is sent while video is held back. The estimate grown since the last restart shows the
+            // link carries it, so restart once more from there; no loss-report check here, as the reports
+            // arrive late (the growth itself is the evidence).
+            tracing::info!(%pid, est, "recovery: estimator restarted again");
+            p.recover_last = Some((now, est));
+            p.rtc.bwe().reset(Bitrate::bps(est));
+        }
         if held_back && p.probe_at.is_none_or(|t| now.saturating_duration_since(t) >= PROBE_EVERY) {
             p.probe_at = Some(now);
             target = target.min(est);
         }
-        p.rtc.bwe().set_bitrate(Bitrate::bps(0), Bitrate::bps(target));
+        // While video is held back and the link reports no loss, pad up to the estimate: `str0m` raises its
+        // estimate to at most 1.5x of what is acknowledged, so with little sent (paused or low layer) it
+        // cannot climb to the rate of the next layer. Padding never exceeds the estimate (`str0m` pacer).
+        let minimum = if held_back && clean { est } else { 0 };
+        p.rtc.bwe().set_bitrate(Bitrate::bps(minimum), Bitrate::bps(target));
         tracing::trace!(target: "wtg_sfu::alloc", %pid, raw, est, sent = p.sent.rate.unwrap_or(0.0) as u64, target,
             starved = a.starved, used = a.used, desired = a.desired, steps = ?a.steps, "allocation");
         let weak = if a.starved {

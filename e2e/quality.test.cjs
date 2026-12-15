@@ -153,4 +153,6 @@ test('scenario 10: downlink capped to 300 then 80 kbit/s, layers step down, vide
   const back = await windowStats(guest.page, hp, 4000);
   console.log(`  released: ${fmt(back)} (resumed after ${resumeMs} ms, full layer after ${fullMs} ms)`);
   assert.ok(back.fps >= 15 && back.width >= clean.width, 'full video again');
+  // Target (owner, 2026-12): the previous layer is back within 5 s of the release.
+  assert.ok(fullMs <= 5000, `previous layer back within 5 s of the release (${fullMs} ms)`);
 });

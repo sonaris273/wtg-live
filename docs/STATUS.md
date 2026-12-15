@@ -88,7 +88,7 @@ Done but unverified:
 Open (planned for M3): simulcast and layer selection, RTP-level forwarding, RED, BWE allocation and
 `publish`, impairment simulator, batched socket syscalls.
 
-## M3 — Quality and recovery (scenario 9 fixed 2026-12-14; scenario 10 see below)
+## M3 — Quality and recovery (scenario 9 fixed 2026-12-14; scenario 10 improved, 5 s target not met reliably)
 
 Verify:
 - `cargo test --workspace` (sfu 19 pass incl. allocation and simulcast tests).
@@ -129,12 +129,24 @@ Done and verified:
   "Regional" (15 ms ± 5 ms added each way on every leg, RTT 33–40 ms): glass-to-glass p50 100–124 ms,
   p95 116–202 ms; mouth-to-ear p50 124–142 ms, p95 129–150 ms. Numbers in `$WTG_SCRATCH/latency.json`.
 
-Known intermittent failure: **scenario 10**, release step. After the 80 kbit/s cap is lifted, video
-resumed in 10.6–14.6 s in earlier runs but took more than the test's 20 s in run 7 (publish of `h` came
-18.5 s after the release). The estimate climbs back from ~180 kbit/s through allocation probes re-armed every
-4 s; `str0m` does not probe while its loss-based estimator is in a loss-limited state, which likely
-stretches this. The spec gives no time bound ("video returning by itself"); the 20 s bound is the test's
-and was not changed. Not fixed.
+Scenario 10 (cap released), **improved, not yet at target** (2026-12-15). The test now also asserts the
+owner's target: previous layer back within 5 s of the release. Measured cause (trace `str0m::bwe_=trace`,
+`wtg_sfu::alloc=trace`): `str0m` does probe after the release (results 0.6–1.9 Mbit/s), but its estimate
+stays at 70–220 kbit/s because (a) the loss-based estimator keeps the loss history of the cap period and
+(b) every increase is bounded to 1.5x of the acknowledged rate, and little is sent while video is paused.
+Changes in `crates/sfu/src/lib.rs` (`allocate`): while video is held back and no loss is reported, the SFU
+asks `str0m` to pad up to the estimate (`set_bitrate(minimum = est)`); after a loss episode, when the
+estimate starts rising without fresh loss, the estimator is restarted from the rate audio plus the lowest
+video step need (start rate held 1 s), and restarted again from each 1.3x gain within 3 s.
+Results, `s10loop` (scenario 10 alone, 5 s assertion): before 11.8 / 14.2 s and 7.9 / 8.3 s (resumed / full);
+last variant 5.0, 6.2, 4.1, 3.7 s to the full layer (2 of 4 within 5 s; a fifth run was cut off by a machine
+restart). The padding also fixed the 300 kbit/s phase, which before failed intermittently with
+`video continues at 300 kbit/s` (0.8–1.7 fps; now 10–12 fps in 10 of 11 runs), and the call-start flake
+`video from <pid> stalled` (estimate collapsing to ~100 kbit/s at start; 0 of the last 15 runs, 3 of 14
+before). Checked without regression on this build: scenario 7 and 7b pass, scenario 9 passes (uplink 1.29 %
+/ 3.14 %, downlink 0 % / 1.04 % concealment at 10 / 20 % loss). **Open:** the 5 s target is met in about
+half the runs; the remaining delay is the trigger (the estimate starts rising only 1.3–2.9 s after the
+release). Verify: `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node --experimental-strip-types --test --test-name-pattern "scenario 10" quality.test.cjs`
 
 Scenario 9 (random loss) **fixed** on 2026-12-14. Root cause, from a per-frame trace at the SFU
 (`wtg_sfu::audio=trace`) and the receiver's `getStats` under 10 % uplink loss: `str0m` held every frame

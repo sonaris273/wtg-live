@@ -916,3 +916,10 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     concealment fell from 3.24 % to 0.5–1.2 % in the same probe, with no frame held longer than 5 ms
     behind a repaired loss. Pass-through would give receivers only the browser's single level of
     redundancy instead of two, so it was not implemented.
+22. **The SFU pads and restarts its downlink estimator to recover after congestion** (9.5). Spec 9.5 leaves
+    probing to the transport library. `str0m` 0.26 keeps the loss history of a congested period and bounds
+    every increase to 1.5x of the acknowledged rate, so after a cap was lifted video stayed paused for
+    8–19 s although its probes measured the free capacity. The SFU therefore requests padding up to the
+    current estimate while video is held back and no loss is reported, and restarts the estimator
+    (`bwe().reset`) once the estimate rises again after a loss episode (constants `RECOVER_*`). This uses
+    only `str0m`'s public API; it would be dropped if `str0m` recovers by itself.
