@@ -171,6 +171,8 @@ test('offer panel: only the presenter has it; slide 16 follows it live with the 
   await waitFor(async () => (await priceOn(guest.page)).offerText === F.euros(last.offer), { timeout: 5000, interval: 10, what: 'guest shows the new price' });
   const tShown = Date.now() - t0;
   g = await priceOn(guest.page);
+  // The host's own count-up may end a few frames after the guest's: wait for its end state too.
+  await waitFor(async () => (await priceOn(host.page)).offerText === F.euros(last.offer), { timeout: 5000, interval: 10, what: 'host shows the new price' });
   const h = await priceOn(host.page);
   console.log(`  price to the guest: figures after ${tData} ms, numbers settled after ${tShown} ms; ${g.offerText}, ${g.monthlyText}/Monat, ${g.pct}`);
   assert.deepStrictEqual([g.offer, g.monthly, g.offerText, g.saveText], [last.offer, last.monthly, F.euros(last.offer), F.euros(last.total - last.offer)]);

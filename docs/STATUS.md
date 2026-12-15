@@ -644,6 +644,21 @@ screencast does not show (a recording artefact). In a call the guest's slide shr
 flight when the camera rail came back: a jump, not black (removed by the next feature). Safari/macOS may
 behave differently; not testable here.
 
+Follow-up (2026-12-15): the owner saw the black moment in Safari. Safari cannot run in this container, so
+the cause is inferred, not reproduced. Two changes aimed at how Safari differs from Chromium, both untested
+in Safari:
+- slide pictures use `decoding="sync"` (`web/src/ui/stage.ts`): a slide that becomes visible is painted with
+  its picture in the same frame; with `async` Safari paints it without first, after dropping the decoded
+  picture while the slides were hidden in Face to Face;
+- on Safari and iOS the stage keeps its own layer (`will-change: transform`, set in `stage.ts` by
+  `navigator.vendor`): when the transition ends, transform and mask go away, and Safari otherwise removes
+  the stage's layer and paints the slide again. Not in Chromium: with a kept layer the final frame differed
+  from the prototype in the parity test (`to-deck-final`: 0.579 % of pixels), because the layer is not drawn
+  again at the final size.
+Checked in Chromium only: `transition`, `visual`, `spots` and `offer` tests, 17/17. Open: the owner's
+re-test in Safari. Also fixed a test race in `offer.test.cjs` (the host's count-up was read before it ended:
+"739,03 €" against "739,00 €"); the test now waits for the host's end state as it does for the guest's.
+
 Where the chip still lies on slide content: at 1440x900 it overlaps the stage's bottom 13 px, at
 960x600 the bottom-left 28 px (empty on the tested slides); at 800x450 the stage fills the window and the
 compact chip lies on the start of slide 16's footer line ("Einmalig · Kein Abo · Alles drin"), which the
