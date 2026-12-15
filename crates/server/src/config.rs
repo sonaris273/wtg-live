@@ -33,6 +33,9 @@ pub struct Config {
     pub limits: Limits,
     /// Run the media plane (SFU). Off only for control-plane-only test runs.
     pub media: bool,
+    /// Automatic 1080p in calls of two (spec 9.4, deviation 25). Off by default: not yet measured on
+    /// real cameras and machines.
+    pub hd: bool,
     /// Grace period for `going_away` on shutdown: clients reconnect after this many ms.
     pub shutdown_retry_ms: u32,
 }
@@ -100,6 +103,7 @@ impl Default for Config {
             relay: Relay { mode: "none".into(), ttl_secs: 3600, ..Relay::default() },
             limits: Limits::default(),
             media: true,
+            hd: false,
             shutdown_retry_ms: 1500,
         }
     }
@@ -195,6 +199,9 @@ impl Config {
         }
         if let Some(v) = get("WTG_MEDIA") {
             self.media = !(v == "0" || v == "false");
+        }
+        if let Some(v) = get("WTG_HD") {
+            self.hd = v == "1" || v == "true";
         }
         Ok(())
     }

@@ -133,6 +133,8 @@ fn layer_height(rid: Option<&Rid>, hd: bool) -> u32 {
 pub struct SfuConfig {
     /// Host candidates announced to clients (public address and UDP port of the shared socket).
     pub candidates: Vec<SocketAddr>,
+    /// Automatic 1080p for calls of two (see HD_ENTER). Off: calls stay at 720p.
+    pub hd: bool,
 }
 
 /// A datagram to send.
@@ -1400,7 +1402,8 @@ impl Sfu {
             self.admitted.iter().map(|(r, s)| (r.clone(), s.iter().cloned().collect())).collect();
         for (room, members) in rooms {
             // Both connected, both sending simulcast video, and nobody else admitted.
-            let pair = members.len() == 2
+            let pair = self.cfg.hd
+                && members.len() == 2
                 && members.iter().all(|m| {
                     self.peers.get(m).is_some_and(|p| p.connected && p.video_in.is_some() && p.rids.len() >= 3)
                 });

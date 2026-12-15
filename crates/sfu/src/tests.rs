@@ -44,8 +44,12 @@ fn pid(n: u8) -> Pid {
 
 impl World {
     fn new() -> Self {
+        Self::with_hd(true)
+    }
+
+    fn with_hd(hd: bool) -> Self {
         let now = Instant::now();
-        let sfu = Sfu::new(SfuConfig { candidates: vec![SFU_ADDR.parse().unwrap()] }, crypto());
+        let sfu = Sfu::new(SfuConfig { candidates: vec![SFU_ADDR.parse().unwrap()], hd }, crypto());
         Self {
             now,
             sfu,
@@ -715,6 +719,30 @@ fn hd_at_the_frame_rate_of_720p_holds() {
         k += 1;
     });
     assert_eq!(hd_events(&w).last(), Some(&true), "{:?}", hd_events(&w));
+}
+
+#[test]
+fn hd_switched_off_in_the_configuration_never_starts() {
+    let mut w = World::with_hd(false);
+    let a = w.add_client_with(0, 2, true);
+    let b = w.add_client_with(1, 2, true);
+    w.connect();
+    w.join(a);
+    w.join(b);
+    w.layout(a, b, 1000);
+    w.layout(b, a, 1000);
+    let mut k = 0u64;
+    // The same call goes HD within 30 s when the switch is on (`hd_pair`).
+    w.run_for(Duration::from_secs(60), Duration::from_millis(33), |w| {
+        for i in [a, b] {
+            w.write_audio(i, k, -20);
+            for rid in ["q", "h", "f"] {
+                w.write_layer(i, rid, k, k.is_multiple_of(30));
+            }
+        }
+        k += 1;
+    });
+    assert!(!hd_events(&w).contains(&true), "{:?}", hd_events(&w));
 }
 
 #[test]

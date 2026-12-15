@@ -11,6 +11,8 @@ web_root = "/app/web"
 summary_dir = "/app/data/summaries"
 log_level = "info"
 log_json = true
+# Automatic 1080p in calls of two. Off until tried with real cameras (docs/OPERATIONS.md).
+hd = false
 
 [relay]
 mode = "none"

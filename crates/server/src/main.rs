@@ -112,8 +112,11 @@ async fn run(cfg: config::Config) -> Result<(), String> {
     let mut epoch = [0u8; 16];
     rand::fill(&mut epoch);
     let epoch = wtg_proto::ids::chars_from_bytes(&epoch, 8);
-    let media =
-        if cfg.media { Some(media::Media::bind(&cfg.udp_bind, cfg.udp_port, &cfg.public_ips).await?) } else { None };
+    let media = if cfg.media {
+        Some(media::Media::bind(&cfg.udp_bind, cfg.udp_port, &cfg.public_ips, cfg.hd).await?)
+    } else {
+        None
+    };
     let media_plane = media.is_some();
     let room_cfg = wtg_room::Config {
         max_participants: cfg.limits.participants_per_room,

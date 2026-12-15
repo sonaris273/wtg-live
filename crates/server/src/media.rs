@@ -27,7 +27,7 @@ pub struct Media {
 }
 
 impl Media {
-    pub async fn bind(bind: &str, port: u16, public_ips: &[IpAddr]) -> Result<Self, String> {
+    pub async fn bind(bind: &str, port: u16, public_ips: &[IpAddr], hd: bool) -> Result<Self, String> {
         let addr: SocketAddr =
             format!("{}:{port}", if bind.contains(':') { format!("[{bind}]") } else { bind.to_string() })
                 .parse()
@@ -42,7 +42,7 @@ impl Media {
             return Err("public_ips is empty: clients would not know where to send media".into());
         }
         let crypto = Arc::new(str0m::crypto::from_feature_flags());
-        let sfu = Sfu::new(SfuConfig { candidates: public.clone() }, crypto);
+        let sfu = Sfu::new(SfuConfig { candidates: public.clone(), hd }, crypto);
         tracing::info!(udp = %addr, public = ?public, "media plane listening");
         Ok(Self { socket, sfu, public })
     }

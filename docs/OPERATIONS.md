@@ -37,7 +37,12 @@ Configuration: every key in `wtg-live.toml` can be overridden by an environment 
 (`WTG_PUBLIC_URL`, `WTG_HTTP_LISTEN`, `WTG_UDP_PORT`, `WTG_UDP_BIND`, `WTG_PUBLIC_IPS`, `WTG_HOST_CODES`,
 `WTG_SECRET_FILE`, `WTG_WEB_ROOT`, `WTG_SUMMARY_DIR`, `WTG_LOG_LEVEL`, `WTG_LOG_JSON`, `WTG_METRICS_TOKEN`,
 `WTG_RELAY_MODE`, `WTG_RELAY_URLS`, `WTG_RELAY_SECRET`, `WTG_CLOUDFLARE_KEY_ID`, `WTG_CLOUDFLARE_API_TOKEN`,
-`WTG_CLOUDFLARE_API`, `WTG_MAX_PARTICIPANTS`, `WTG_MAX_WAITING`, `WTG_MAX_ROOMS`, `WTG_SOCKETS_PER_IP`).
+`WTG_CLOUDFLARE_API`, `WTG_MAX_PARTICIPANTS`, `WTG_MAX_WAITING`, `WTG_MAX_ROOMS`, `WTG_SOCKETS_PER_IP`, `WTG_HD`).
+
+Automatic 1080p in calls of two is **off by default** (`hd = false`, `WTG_HD=1` switches it on): it has only
+been measured with a test camera on a machine without hardware video support, where it often cost frame
+rate. Switch it on after trying it with real cameras; with it on, the server goes back to 720p by itself
+when 1080p makes the picture less smooth (see `docs/STATUS.md`, M5).
 Secrets go into `.env` only; neither `.env` nor `wtg-live.toml` is committed (`.gitignore`).
 
 Without Docker: `cd web && npm ci && npm run build`, `cargo build --release -p wtg-server`, then run

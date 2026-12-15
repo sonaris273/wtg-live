@@ -956,4 +956,8 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     of the call** (no retry, so it cannot flap) when either publisher's top layer arrives at under 85 % of
     its 720p rate for 3 s, or when a browser report taken wholly in HD (reports cover 5 s) shows it
     decoding at under 85 % of its 720p rate, or its camera newly limited by CPU. 85 % is 17 fps at the
-    test camera's 20; a healthy call moves by about a frame per second between checks.
+    test camera's 20; a healthy call moves by about a frame per second between checks. **Off by default:**
+    the server setting `hd` (`WTG_HD=1`) switches automatic 1080p on. It ships off because it has only been
+    measured with a test camera on a machine without hardware video support (there 1080p cost frame rate
+    in most runs, and the 2 Mbit/s leave rule fired without need in about 1 run of 10), not with real
+    cameras.

@@ -83,6 +83,7 @@ async function startServer(opts = {}) {
     WTG_WEB_ROOT: path.join(ROOT, 'web', 'dist'),
     WTG_LOG_LEVEL: process.env.WTG_LOG_LEVEL || 'info,str0m=warn',
     WTG_LOG_JSON: '1',
+    WTG_HD: '1', // automatic 1080p is off by default in production; the suite tests it
     ...(opts.env || {}),
   };
   const launch = async () => {
