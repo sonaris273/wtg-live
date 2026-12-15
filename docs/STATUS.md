@@ -522,3 +522,10 @@ Done and verified:
 
 Known and left: at 800x450 on the presenter's own page with the panel minimised, the chip (moved up by the
 narrow-window rule) covers part of the "Alter" row; guests never have the chip.
+
+Full suite, 2 runs in a row on 3f0eac8 (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global npm test`,
+32 tests): **32/32, 32/32**, no failures. Price to the guest: figures after 4-6 ms, numbers settled after
+542-550 ms. HD test 1 both times: the guard left HD (720p at 19.4-20.0 fps). Also `cargo fmt --check`,
+`cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, `cargo test -p wtg-core
+--features ts`, `cd web && npm run build` (JS before call 65.7 kB gz of 120, WASM 111.1 of 150) and
+`npm test` (5/5) pass; `e2e/visual.test.cjs` 3/3.
