@@ -71,32 +71,6 @@ function setMask(e: HTMLElement, x: number, y: number, w: number, h: number): vo
 const op = (v: number | string) => String(v);
 
 /**
- * Two ways to show the next view through the growing pin.
- *
- * Mask the next view (the prototype's way): the next view lies on top, masked to the pin's shape. When the
- * flight ends its mask, z-index and opacity are taken away. Safari then builds the view's layers again and
- * shows a dark stage for a moment before the slide is back (seen by the owner on every switch from Face to
- * Face to the slides).
- *
- * Hole in the cover (used on Safari and iOS): the next view lies below in the state it will keep; the old
- * view and the veil above it get a pin-shaped hole that grows. When the flight ends only the cover goes
- * away, and by then it is all hole. Nothing about the next view changes at the end.
- */
-const HOLE: boolean = (window as { __wtgHole?: boolean }).__wtgHole
-  ?? (/Apple/.test(navigator.vendor) && (CSS.supports('mask-composite', 'exclude') || CSS.supports('-webkit-mask-composite', 'xor')));
-/** The pin-shaped hole of a cover: the pin layer over a full layer, composited by exclusion (see `.holed`). */
-function setHole(e: HTMLElement, x: number, y: number, w: number, h: number): void {
-  const st = e.style as MaskStyle;
-  const sz = `${PX(w)} ${PX(h)}, 100% 100%`, ps = `${PX(x)} ${PX(y)}, 0 0`;
-  st.webkitMaskSize = sz; st.maskSize = sz;
-  st.webkitMaskPosition = ps; st.maskPosition = ps;
-}
-function clearMask(e: HTMLElement): void {
-  const st = e.style as MaskStyle;
-  st.webkitMaskSize = ''; st.maskSize = ''; st.webkitMaskPosition = ''; st.maskPosition = '';
-}
-
-/**
  * The area the transition plays in: the window right of the seller's offer panel (deviation 26), so the
  * pin lands in the middle of the stage and its hole lines up with it. Without the panel (guests, panel
  * minimised) this is the whole window, as in the prototype.
@@ -149,14 +123,9 @@ export function logoTransition(origin: HTMLElement | null, dest: HTMLElement, wi
   seedSparks(tip.x, tip.y, u, vh);
   rim.style.setProperty('--ox', PX(O.x)); rim.style.setProperty('--oy', PX(O.y));
   veil.style.visibility = 'visible'; fx.style.visibility = 'visible';
-  // Hole in the cover: the old view and the veil are the cover; the old view goes above the next one.
-  const covers = HOLE ? [...(origin ? [origin] : []), veil].map(e => ({ e, off: boxOffset(e, A.x) })) : [];
-  // With an old view above it the next one is shown from the start, so it is painted long before the hole opens.
-  const early = HOLE && !!origin && !RM.matches;
-  if (early) { (origin as HTMLElement).classList.add('above'); dest.classList.add('dest'); }
-  if (!HOLE) dest.classList.add('masked');
+  dest.classList.add('masked');
   const off = boxOffset(dest, A.x);
-  if (!HOLE) setMask(dest, O.x + off.x, O.y + off.y, 0, 0);
+  setMask(dest, O.x + off.x, O.y + off.y, 0, 0);
   setMask(rim, O.x, O.y, 0, 0);
   let liveSet = false;
   // Leaving Face to Face: its small corner logo goes before the big pin comes, so there is one logo at a time.
@@ -256,40 +225,29 @@ export function logoTransition(origin: HTMLElement | null, dest: HTMLElement, wi
     if (zp > 0) {
       dest.classList.add('dest');
       const w = 612 * u * s, h = 842 * u * s;
-      if (HOLE) for (const c of covers) { c.e.classList.add('holed'); setHole(c.e, O.x + c.off.x - 306 * u * s, O.y + c.off.y - 306.5 * u * s, w, h); }
-      else setMask(dest, O.x + off.x - 306 * u * s, O.y + off.y - 306.5 * u * s, w, h);
+      setMask(dest, O.x + off.x - 306 * u * s, O.y + off.y - 306.5 * u * s, w, h);
       const rs = s * 1.028;
-      if (HOLE) {
-        // The rim lies above the next view here, so it must be a ring: the larger pin with the hole cut out.
-        rim.classList.add('ring');
-        const st = rim.style as MaskStyle;
-        const sz = `${PX(w)} ${PX(h)}, ${PX(612 * u * rs)} ${PX(842 * u * rs)}`;
-        const ps = `${PX(O.x - 306 * u * s)} ${PX(O.y - 306.5 * u * s)}, ${PX(O.x - 306 * u * rs)} ${PX(O.y - 306.5 * u * rs)}`;
-        st.webkitMaskSize = sz; st.maskSize = sz; st.webkitMaskPosition = ps; st.maskPosition = ps;
-      } else setMask(rim, O.x - 306 * u * rs, O.y - 306.5 * u * rs, 612 * u * rs, 842 * u * rs);
+      setMask(rim, O.x - 306 * u * rs, O.y - 306.5 * u * rs, 612 * u * rs, 842 * u * rs);
       rim.style.visibility = 'visible';
       rim.style.opacity = (seg(zp, 0, .12) * (1 - seg(zp, .8, 1))).toFixed(3);
-      // Hole in the cover: the next view stays as it is; it appears as the pin above the hole fades.
-      if (!HOLE) dest.style.opacity = E.outC(seg(zp, .06, .42)).toFixed(3);
+      dest.style.opacity = E.outC(seg(zp, .06, .42)).toFixed(3);
       destInner.style.transform = `scale(${lerp(1.14, 1, E.outC(zp)).toFixed(4)})`;
       if (dest === f2f && !liveSet && zp > .45) { liveSet = true; f2f.classList.add('live'); }
     } else {
-      if (!early) dest.classList.remove('dest');
+      dest.classList.remove('dest');
       rim.style.visibility = 'hidden';
       dest.style.opacity = '';
-      for (const c of covers) { c.e.classList.remove('holed'); clearMask(c.e); }
     }
   };
 
   const done = () => {
-    // The next view first (with a hole in the cover this changes nothing about it), then the cover goes.
-    dest.classList.add('on');
-    dest.classList.remove('dest', 'masked', 'calm');
-    dest.style.opacity = ''; clearMask(dest);
-    destInner.style.transform = '';
-    if (origin) { origin.classList.remove('on', 'above', 'holed'); clearMask(origin); if (originInner) originInner.style.transform = ''; }
-    veil.classList.remove('holed'); rim.classList.remove('ring');
+    if (origin) { origin.classList.remove('on'); if (originInner) originInner.style.transform = ''; }
     if (mini) { f2f.classList.remove('live'); mini.style.opacity = ''; mini.style.transition = ''; }
+    dest.classList.add('on');
+    dest.classList.remove('dest', 'masked');
+    const st = dest.style as MaskStyle;
+    st.opacity = ''; st.webkitMaskSize = ''; st.maskSize = ''; st.webkitMaskPosition = ''; st.maskPosition = '';
+    destInner.style.transform = '';
     veil.style.cssText = ''; rim.style.cssText = ''; fx.style.visibility = 'hidden'; fx.style.left = '';
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
     if (dest === f2f) f2f.classList.add('live');
@@ -300,7 +258,7 @@ export function logoTransition(origin: HTMLElement | null, dest: HTMLElement, wi
   if (RM.matches) { // calm variant
     veil.style.visibility = 'hidden'; fx.style.visibility = 'hidden'; fx.style.left = ''; rim.style.left = ''; veil.style.left = '';
     dest.classList.remove('masked');
-    dest.classList.add('on', 'dest', 'calm');
+    dest.classList.add('on', 'dest');
     run(.45, t => { dest.style.opacity = (t / .45).toFixed(3); }, done);
     return;
   }

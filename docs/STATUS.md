@@ -644,35 +644,22 @@ screencast does not show (a recording artefact). In a call the guest's slide shr
 flight when the camera rail came back: a jump, not black (removed by the next feature). Safari/macOS may
 behave differently; not testable here.
 
-Follow-up (2026-12-15): the owner saw the black moment in Safari. Safari cannot run in this container, so
-the cause is inferred, not reproduced. Two changes aimed at how Safari differs from Chromium, both untested
-in Safari:
-- slide pictures use `decoding="sync"` (`web/src/ui/stage.ts`): a slide that becomes visible is painted with
-  its picture in the same frame; with `async` Safari paints it without first, after dropping the decoded
-  picture while the slides were hidden in Face to Face;
-- on Safari and iOS the stage keeps its own layer (`will-change: transform`, set in `stage.ts` by
-  `navigator.vendor`): when the transition ends, transform and mask go away, and Safari otherwise removes
-  the stage's layer and paints the slide again. Not in Chromium: with a kept layer the final frame differed
-  from the prototype in the parity test (`to-deck-final`: 0.579 % of pixels), because the layer is not drawn
-  again at the final size.
-Checked in Chromium only: `transition`, `visual`, `spots` and `offer` tests, 17/17. Open: the owner's
-re-test in Safari. Also fixed a test race in `offer.test.cjs` (the host's count-up was read before it ended:
-"739,03 €" against "739,00 €"); the test now waits for the host's end state as it does for the guest's.
-
-Second follow-up (2026-12-15): the owner re-tested in Safari: still black, on every switch from Face to Face
-to the slides; the flight itself looks right, the black comes when it ends, then the slide is painted again.
-So it is the end of the flight, where the prototype's way takes the mask, the z-index and the opacity off the
-next view. New for Safari and iOS (`HOLE` in `web/src/ui/logo-transition.ts`, chosen by `navigator.vendor`
-and `mask-composite` support; `window.__wtgHole` forces it for tests): the next view lies below, already in
-the state it keeps, and the old view and the veil above it get a pin-shaped hole that grows (pin layer
-excluded from a full layer, `.holed`; the rim becomes a ring, `#rim.ring`). When the flight ends only the
-cover goes away. Chromium keeps the prototype's way (pixel parity).
-Verified in Chromium with the path forced: `transition.test.cjs` has two more tests (panel open, panel
-minimised) with the same per-frame checks, plus: the next view's computed visibility, z-index, opacity and
-mask are the same before and after the flight ends, it is never masked or faded, and the last frame differs
-from the state after it in 0.03-0.33 % of pixels. `transition`, `visual`, `spots`: 14/14.
-Not verified: Safari itself (how it draws `mask-composite: exclude` every frame, and whether the black is
-gone). Open: the owner's re-test.
+Found (2026-12-15, from the owner's screen recording in Safari, 60 fps): the flight is right and its last
+frame shows the slide; then for 0.9 s the whole area of Face to Face is one dark colour (the recording
+shows #130b25, Face to Face's background #160c2c) with the control bar already back, then the slide is
+there. Cause: `.say{transition:all .9s}` in `web/src/styles/app.css`. `all` includes `visibility`, so
+when Face to Face is hidden its text block keeps the computed value `visible` for 0.9 s; Safari keeps the
+hidden view's layer, with its background colour, on screen as long as a descendant is visible. Chromium
+does not paint it, which is why nothing showed here. Fixed: the transition names `left`, `top` and
+`max-width` only.
+Verified in Chromium: `transition.test.cjs` now checks after every flight that nothing of the view that
+was left is still visible (`checkVisibility`); it failed before the fix ("#f2f div.say", "#f2f p.eyebrow",
+...) and passes after it. `transition`, `visual`, `spots`, `offer`: 17/17. Not verified: Safari itself
+(the owner's re-test is open). The prototype in `legacy/app.css` has the same rule; not changed.
+Two earlier guesses were taken out again, because the recording showed they were not the cause:
+`decoding="sync"` with a kept stage layer on Safari, and a second way of running the flight on Safari
+("hole in the cover"). Kept from that round: the fix of a test race in `offer.test.cjs` (the host's
+count-up was read before it ended: "739,03 €" against "739,00 €").
 
 Where the chip still lies on slide content: at 1440x900 it overlaps the stage's bottom 13 px, at
 960x600 the bottom-left 28 px (empty on the tested slides); at 800x450 the stage fills the window and the

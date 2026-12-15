@@ -11,9 +11,7 @@ function layerHTML(l: Layer, title: string): string {
   const box = `left:${pct(l.x, 1920)};top:${pct(l.y, 1080)};width:${pct(l.w, 1920)};height:${pct(l.h, 1080)}`;
   const c = l.crop;
   const inner = `left:${pct(c.x, l.w)};top:${pct(c.y, l.h)};width:${pct(c.w, l.w)};height:${pct(c.h, l.h)}`;
-  // decoding="sync": a slide that becomes visible is painted with its picture in the same frame. With "async"
-  // Safari first paints the slide without it (after Face to Face it has dropped the decoded picture).
-  if (l.type === 'img') return `<div class="layer" style="${box}"><img src="${l.src}" alt="${esc(title)}" draggable="false" decoding="sync" style="${inner}"></div>`;
+  if (l.type === 'img') return `<div class="layer" style="${box}"><img src="${l.src}" alt="${esc(title)}" draggable="false" decoding="async" style="${inner}"></div>`;
   const base = l.src.replace(/\.mp4$/, '');
   return `<div class="layer vid" style="${box};--r:${(l.radius / 1920 * 100).toFixed(3)}cqw;--rot:${l.rot || 0}deg">` +
     `<video muted loop playsinline preload="auto" poster="${l.poster}" style="${inner}">` +
@@ -21,11 +19,6 @@ function layerHTML(l: Layer, title: string): string {
 }
 el.stage.innerHTML = DECK.map((s, i) => `<section class="slide" data-i="${i}" aria-label="${esc(de.doc.slideAria(s.n, s.title))}">` +
   s.layers.map(l => layerHTML(l, s.title)).join('') + '<div class="shade"></div></section>').join('') + '<div id="edge"></div>';
-
-// Safari (and every browser on iOS): the stage keeps its own layer. Without it Safari takes the layer away when
-// the logo transition ends (transform and mask removed) and paints the slide again, a dark moment after Face to
-// Face. Not in Chromium: there a kept layer is not drawn again at the final size and the slide stays soft.
-if (/Apple/.test(navigator.vendor)) el.stage.style.willChange = 'transform';
 
 export const slides = $$('.slide', el.stage);
 const edge = $('#edge');
