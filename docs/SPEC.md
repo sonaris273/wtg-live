@@ -915,7 +915,9 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     target from 20 to about 160 ms. With the hold limited to 3 packets (`AUDIO_REORDER`) uplink
     concealment fell from 3.24 % to 0.5–1.2 % in the same probe, with no frame held longer than 5 ms
     behind a repaired loss. Pass-through would give receivers only the browser's single level of
-    redundancy instead of two, so it was not implemented.
+    redundancy instead of two, so it was not implemented. Instead (2026-12-15) the SFU negotiates NACK for
+    the microphone's Opus and asks the browser to resend what RED could not repair (spec 9.3 names RED and
+    in-band FEC; NACK for audio is an addition); the hold is 5 packets (100 ms) so the resend arrives in time.
 22. **The SFU pads and restarts its downlink estimator to recover after congestion** (9.5). Spec 9.5 leaves
     probing to the transport library. `str0m` 0.26 keeps the loss history of a congested period and bounds
     every increase to 1.5x of the acknowledged rate, so after a cap was lifted video stayed paused for

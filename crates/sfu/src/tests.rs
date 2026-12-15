@@ -34,6 +34,8 @@ struct World {
     room: RoomId,
     /// Drops the next RTP packet from this address with this payload type on its way to the SFU.
     drop_next: Option<(SocketAddr, u8)>,
+    /// Wall time spent inside the SFU (load measurement).
+    sfu_busy: Duration,
 }
 
 fn pid(n: u8) -> Pid {
@@ -51,6 +53,7 @@ impl World {
             events: vec![],
             room: RoomId::parse("abcdefghjkmn").unwrap(),
             drop_next: None,
+            sfu_busy: Duration::ZERO,
         }
     }
 
@@ -62,6 +65,10 @@ impl World {
     /// Like `add_client`; with `simulcast` the camera offers the layers `q`, `h`, `f` like the browser.
     fn add_client_with(&mut self, n: u8, slots: usize, simulcast: bool) -> usize {
         let addr: SocketAddr = format!("10.0.0.{}:4000", n + 1).parse().unwrap();
+        self.add_client_at(pid(n), addr, slots, simulcast)
+    }
+
+    fn add_client_at(&mut self, pid: Pid, addr: SocketAddr, slots: usize, simulcast: bool) -> usize {
         let mut rtc = Rtc::builder()
             .set_crypto_provider(crypto())
             .clear_codecs()
@@ -84,7 +91,7 @@ impl World {
         }
         let (offer, pending) = api.apply().unwrap();
         let c = Client {
-            pid: pid(n),
+            pid,
             addr,
             rtc,
             audio_out,
@@ -122,7 +129,11 @@ impl World {
     fn pump(&mut self) {
         for _ in 0..10_000 {
             let mut moved = false;
-            while let Some(o) = self.sfu.poll() {
+            loop {
+                let t0 = Instant::now();
+                let o = self.sfu.poll();
+                self.sfu_busy += t0.elapsed();
+                let Some(o) = o else { break };
                 moved = true;
                 match o {
                     Out::Transmit(t) => {
@@ -167,7 +178,9 @@ impl World {
                     self.drop_next = None;
                     continue;
                 }
+                let t0 = Instant::now();
                 self.sfu.handle_packet(self.now, t.source, t.destination, &t.data);
+                self.sfu_busy += t0.elapsed();
             }
             if !moved {
                 return;
@@ -191,7 +204,9 @@ impl World {
                 }
             }
             if self.sfu.next_timeout().is_some_and(|t| t <= self.now) {
+                let t0 = Instant::now();
                 self.sfu.handle_timeout(self.now);
+                self.sfu_busy += t0.elapsed();
             }
             self.pump();
             if self.now == end {
@@ -258,6 +273,22 @@ impl World {
         f[size - 1] = mark;
         w.rid(Rid::from(rid)).write(pt, now, MediaTime::new(base + k * 3000, Frequency::NINETY_KHZ), f).unwrap();
         drain_client(c, now);
+    }
+
+    /// One frame of simulcast layer `rid` with `size` bytes.
+    fn write_sized(&mut self, i: usize, rid: &str, k: u64, key: bool, size: usize) {
+        let c = &mut self.clients[i];
+        let now = self.now;
+        let w = c.rtc.writer(c.video_out).unwrap();
+        let pt = w.payload_params().next().unwrap().pt();
+        let base = match rid {
+            "q" => 1_000_000,
+            "h" => 50_000_000,
+            _ => 900_000_000,
+        };
+        let mut f = vp8_frame(key);
+        f.resize(size, 0x42);
+        w.rid(Rid::from(rid)).write(pt, now, MediaTime::new(base + k * 3000, Frequency::NINETY_KHZ), f).unwrap();
     }
 
     fn layout(&mut self, i: usize, of: usize, h: u32) {
@@ -622,13 +653,101 @@ fn a_lost_audio_packet_holds_later_frames_back_for_at_most_a_few_packets() {
     // str0m's default hold of 15 packets (300 ms).
     w.drop_next = Some((w.clients[a].addr, pt));
     let before = w.clients[b].got.get(&slot).map_or(0, Vec::len);
-    // 6 frames (120 ms) after the loss.
-    for _ in 0..6 {
+    // 8 frames (160 ms) after the loss.
+    for _ in 0..8 {
         w.write_audio(a, k, -20);
         k += 1;
         w.advance(Duration::from_millis(20));
     }
     assert!(w.drop_next.is_none(), "a packet was dropped");
     let after = w.clients[b].got.get(&slot).map_or(0, Vec::len);
-    assert!(after - before >= 2, "frames after the gap reach b within 120 ms: got {}", after - before);
+    assert!(after - before >= 2, "frames after the gap reach b within 160 ms: got {}", after - before);
+}
+
+#[test]
+fn the_answer_asks_for_nack_on_the_microphone() {
+    let mut w = World::new();
+    w.add_client(0, 1);
+    let sdp = w
+        .events
+        .iter()
+        .find_map(|e| match e {
+            MediaEvent::Answer { sdp, .. } => Some(sdp.clone()),
+            _ => None,
+        })
+        .unwrap();
+    let opus = sdp.lines().find_map(|l| l.strip_prefix("a=rtpmap:").filter(|r| r.contains("opus/48000"))).unwrap();
+    let pt = opus.split(' ').next().unwrap();
+    assert!(sdp.lines().any(|l| l == format!("a=rtcp-fb:{pt} nack")), "nack for Opus in the answer:\n{sdp}");
+}
+
+/// Server capacity (spec 3.3: at least 50 concurrent 1:1 calls on one vCPU). Every participant is an
+/// in-memory `str0m` client that publishes audio (50 packets/s) and three simulcast layers at 30 fps
+/// (about 150, 480 and 1700 kbit/s) and receives the other one at the top layer. Only the time spent
+/// inside the SFU is counted; it must stay below the simulated time. Run with
+/// `cargo test --release -p wtg-sfu capacity -- --ignored --nocapture` (`WTG_LOAD_CALLS` sets the number).
+#[test]
+#[ignore = "load measurement, run in release mode"]
+fn capacity_of_one_to_one_calls() {
+    let calls: usize = std::env::var("WTG_LOAD_CALLS").ok().and_then(|v| v.parse().ok()).unwrap_or(50);
+    let secs: u64 = std::env::var("WTG_LOAD_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(10);
+    let a = |i: usize| wtg_proto::ALPHABET[i % 31] as char;
+    let id = |prefix: &str, i: usize| format!("{prefix}{}{}", a(i / 31), a(i));
+    let mut w = World::new();
+    for k in 0..calls {
+        w.room = RoomId::parse(&id("rrrrrrrrrr", k)).unwrap();
+        let mut pair = vec![];
+        for j in 0..2 {
+            let n = 2 * k + j;
+            let addr: SocketAddr = format!("10.{}.{}.1:4000", 1 + n / 250, 1 + n % 250).parse().unwrap();
+            pair.push(w.add_client_at(Pid::parse(&id("ssssssssss", n)).unwrap(), addr, 1, true));
+        }
+        for &i in &pair {
+            w.join(i);
+        }
+    }
+    w.connect();
+    for k in 0..calls {
+        w.layout(2 * k, 2 * k + 1, 720);
+        w.layout(2 * k + 1, 2 * k, 720);
+    }
+    let layers = [("q", 600usize), ("h", 2_000), ("f", 7_000)];
+    let mut frame = 0u64;
+    let mut received = vec![0usize; w.clients.len()];
+    let mut run = |w: &mut World, d: Duration, received: &mut Vec<usize>| {
+        w.run_for(d, Duration::from_millis(10), |w| {
+            for i in 0..w.clients.len() {
+                if frame.is_multiple_of(2) {
+                    w.write_audio(i, frame / 2, -30);
+                }
+                if frame.is_multiple_of(3) {
+                    for (rid, size) in layers {
+                        w.write_sized(i, rid, frame / 3, frame.is_multiple_of(300), size);
+                    }
+                }
+            }
+            for (c, r) in w.clients.iter_mut().zip(received.iter_mut()) {
+                *r += c.got.get(&c.slots[0].1).map_or(0, Vec::len);
+                c.got.clear();
+            }
+            frame += 1;
+        });
+    };
+    run(&mut w, Duration::from_secs(3), &mut received);
+    w.sfu_busy = Duration::ZERO;
+    received.iter_mut().for_each(|r| *r = 0);
+    let wall = Instant::now();
+    run(&mut w, Duration::from_secs(secs), &mut received);
+    let busy = w.sfu_busy.as_secs_f64() / secs as f64;
+    let fps_min = *received.iter().min().unwrap() as f64 / secs as f64;
+    println!(
+        "capacity: {calls} calls, {} clients, SFU busy {:.3} s per simulated second ({:.0} % of one core); run took {:.1} s",
+        w.clients.len(),
+        busy,
+        busy * 100.0,
+        wall.elapsed().as_secs_f64()
+    );
+    println!("capacity: lowest received video frame rate {fps_min:.1} fps");
+    assert!(fps_min >= 25.0, "every participant receives the other's video");
+    assert!(busy < 1.0, "the SFU keeps up with {calls} calls on one core ({busy:.3} s per second)");
 }

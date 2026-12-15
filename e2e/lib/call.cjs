@@ -15,6 +15,13 @@ async function participant(browser, name, { init } = {}) {
   return { ctx, page, name, logs };
 }
 
+/**
+ * Client warnings that point at a bug rather than at the impairment a test applies: a failed sender
+ * parameter change, a failed encoding setup. (Offer or answer failures during an outage are expected.)
+ */
+const UNEXPECTED = [/\[peer\] setParameters/, /\[peer\] camera encodings/];
+const unexpectedWarnings = people => people.flatMap(p => p.logs.filter(l => UNEXPECTED.some(r => r.test(l))));
+
 const click = (page, sel) => page.evaluate(s => { const el = document.querySelector(s); if (!el) throw new Error('missing ' + s); el.click(); }, sel);
 const view = page => page.evaluate(() => window.__wtgCall && window.__wtgCall.view());
 const state = page => page.evaluate(() => window.__wtgCall.state());
@@ -87,4 +94,4 @@ async function inSync(host, guests, timeout = 15000) {
 
 const rosterNames = async page => ((await view(page))?.roster ?? []).map(m => m.name).sort();
 
-module.exports = { participant, click, view, state, text, phase, waitPhase, hostStart, guestKnock, answerKnock, guestJoin, inSync, rosterNames, sleep };
+module.exports = { unexpectedWarnings, participant, click, view, state, text, phase, waitPhase, hostStart, guestKnock, answerKnock, guestJoin, inSync, rosterNames, sleep };

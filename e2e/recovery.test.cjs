@@ -17,7 +17,9 @@ afterEach(async t => {
     for (const p of open) console.log(p.logs.slice(-30).join('\n'));
     console.log(server.logs().split('\n').slice(-80).join('\n'));
   }
+  const bad = C.unexpectedWarnings(open);
   for (const p of open.splice(0)) await p.ctx.close().catch(() => {});
+  if (bad.length) throw new Error(`unexpected client warnings:\n${bad.join('\n')}`);
 });
 after(async () => { await browser?.close(); await server?.stop(); });
 

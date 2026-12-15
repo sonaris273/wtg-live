@@ -148,12 +148,25 @@ function close(): void {
   if (p) { p.onconnectionstatechange = null; try { p.close(); } catch { /* closed */ } }
 }
 
-async function setEnc(t: RTCRtpTransceiver | undefined, f: (e: RTCRtpEncodingParameters) => void): Promise<void> {
-  if (!t) return;
-  const s = t.sender, prm = s.getParameters();
-  if (!prm.encodings || !prm.encodings.length) return;
-  for (const e of prm.encodings) f(e);
-  try { await s.setParameters(prm); } catch (e) { console.warn('[peer] setParameters', e); }
+/** Pending parameter changes per sender, applied one after another. */
+const encQueue = new WeakMap<RTCRtpSender, Promise<void>>();
+
+/**
+ * Changes a sender's encodings. Calls are chained per sender: Chrome invalidates the parameters of a
+ * `getParameters()` once any `setParameters()` completes, so two overlapping changes made the second fail
+ * with "getParameters() has never been called on this sender". Each step reads fresh parameters.
+ */
+function setEnc(t: RTCRtpTransceiver | undefined, f: (e: RTCRtpEncodingParameters) => void): Promise<void> {
+  if (!t) return Promise.resolve();
+  const s = t.sender;
+  const next = (encQueue.get(s) ?? Promise.resolve()).then(async () => {
+    const prm = s.getParameters();
+    if (!prm.encodings || !prm.encodings.length) return;
+    for (const e of prm.encodings) f(e);
+    try { await s.setParameters(prm); } catch (e) { console.warn('[peer] setParameters', e); }
+  });
+  encQueue.set(s, next);
+  return next;
 }
 
 function applyParams(): void {

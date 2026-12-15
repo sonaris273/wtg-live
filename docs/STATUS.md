@@ -162,6 +162,31 @@ downlink 0–0.45 % at 10 % and 0.12–1.13 % at 20 % (before: 0–1.55 % over b
 concealment is mostly double losses: Chromium sends one level of RED, so two lost packets in a row (1 % of
 packets at 10 % loss, 4 % at 20 %) cannot be repaired anywhere.
 
+Scenario 9, second round (2026-12-15): the margin was thin (the coordinator's suite run: `10 % loss, up:
+concealment 2.00 % <= 2 %`). Measured, 10 runs each of the test, uplink concealment at 10 % loss:
+08eab71's SFU 0.20–1.60 % (median ~1.0 %; one run failed with `video recovers (0.0 vs 20.0 fps)`); 7d5bd42
+0.36–2.37 % (median ~1.4 %, 2 failures); 7d5bd42 without padding 0.82–1.94 % (4 runs, so padding is not the
+cause); hold 0 packets 0.28–1.29 %, hold 1 packet 0.68–1.38 % (5 runs each). The spread is mostly the floor:
+over a 10 s window (500 frames) about 1 % of frames lose both their packet and the next one, which one level
+of browser RED cannot repair (SFU trace: 6–7 of 1000 frames missing), so the 2 % limit sat at the tail of
+that alone. Fix: NACK for the microphone. The SFU negotiates `nack` for Opus and asks for what RED could not
+repair; Chromium answers (outbound `nackCount` 8–15, `retransmittedPacketsSent` 8–18 per 20 s) and the
+resent packet arrives 37–76 ms after the gap, so the hold is now 5 packets (100 ms; with 3 the resends came
+too late and 7 of 1000 frames stayed missing; with 4 or 5: 0–1 missing). Unit tests
+`the_answer_asks_for_nack_on_the_microphone`, `a_lost_audio_packet_holds_later_frames_back_for_at_most_a_few_packets`
+(fails with the old hold of 15). **Scenario 9 then passed 20 times in a row**; concealment, 20 runs:
+uplink at 10 % loss 0–0.80 % (median 0.21 %), at 20 % 0–1.35 % (median 0.60 %); downlink at 10 % 0–0.89 %
+(median 0.11 %), at 20 % 0.24–1.20 % (median 0.41 %). Downlink before (08eab71, 10 runs): 0–0.30 % (median
+0) at 10 %, 0.11–1.65 % (median 0.64 %) at 20 %. The downlink path did not change; the slightly higher
+values at 10 % are within the run-to-run spread, not proven either way.
+
+Client fix (2026-12-15): `[peer] setParameters InvalidStateError ... getParameters() has never been called`
+came from two overlapping encoding changes on the same sender (`applyParams` fires both without waiting;
+Chrome invalidates the first `getParameters()` result once any `setParameters()` completes). Changes are now
+chained per sender, each reading fresh parameters (`web/src/call/peer.ts`, `setEnc`). Every e2e file now
+fails a test whose clients logged `[peer] setParameters` or `[peer] camera encodings`
+(`e2e/lib/call.cjs`, `unexpectedWarnings`); 20 scenario 9 runs passed with it.
+
 Deviations 14–17 in `docs/SPEC.md` (frame-level forwarding kept; temporal dropping only as instant
 reaction; lowest layer always on; scenario 7 does not cause an ICE restart in Chromium).
 

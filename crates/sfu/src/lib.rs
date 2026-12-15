@@ -51,7 +51,7 @@ const AUDIO_COST: f64 = 110_000.0;
 const LAYER_GRACE: Duration = Duration::from_secs(2);
 const LAYER_RETRY: Duration = Duration::from_secs(10);
 /// Packets a gap in received audio may hold later frames back (see the `Rtc` set-up).
-const AUDIO_REORDER: usize = 3;
+const AUDIO_REORDER: usize = 5;
 /// No packet from a participant for this long is an outage: the allocation freezes, and when packets
 /// return the downlink estimator restarts from the estimate before the outage.
 const OUTAGE_AFTER: Duration = Duration::from_secs(1);
@@ -615,7 +615,7 @@ impl Sfu {
             self.drop_transport(&pid);
         }
         if !self.peers.contains_key(&pid) {
-            let mut rtc = Rtc::builder()
+            let cfg = Rtc::builder()
                 .set_ice_lite(true)
                 .set_crypto_provider(self.crypto.clone())
                 .clear_codecs()
@@ -627,15 +627,30 @@ impl Sfu {
                 // A gap in the microphone stream is held for at most AUDIO_REORDER packets (str0m's
                 // default, 15 = 300 ms, held every unrecoverable loss and released a burst that cost
                 // the receiver 90 ms of concealment each and a larger jitter buffer). Losses that RED
-                // repairs are filled from the next packet, so they need no hold.
+                // repairs are filled from the next packet; the rest is asked for again (NACK, below)
+                // and the resent packet arrives within this hold.
                 .set_reordering_size_audio(AUDIO_REORDER)
                 // Receiver reports of what we send (loss) gate the estimator recovery (RECOVER_RISES).
                 .set_stats_interval(Some(Duration::from_secs(1)))
                 .enable_vp8(true)
                 // Send-side estimation of the downlink, fed by the client's transport-wide feedback,
                 // with probing towards the rate the allocation wants (spec 9.5).
-                .enable_bwe(Some(Bitrate::kbps(BWE_INITIAL_KBPS)))
-                .build(now);
+                .enable_bwe(Some(Bitrate::kbps(BWE_INITIAL_KBPS)));
+            // NACK for the microphone: what RED cannot repair (two losses in a row) the SFU asks the
+            // browser to resend; Chrome keeps a send history for audio once `nack` is negotiated for Opus
+            // (measured: all such gaps refilled within 37-76 ms on the loopback). `str0m` sends NACKs only
+            // for streams with a resend payload type unless told otherwise (`forward`).
+            let mut cfg = cfg;
+            let red = cfg.codec_config().red_distances().to_vec();
+            let mut ps = cfg.codec_config().params().to_vec();
+            for p in &mut ps {
+                if p.spec().codec == str0m::format::Codec::Opus {
+                    p.set_fb_nack(true);
+                }
+            }
+            *cfg.codec_config() = str0m::format::CodecConfig::new_from_payload_params(ps);
+            cfg.codec_config().set_red_distances(&red);
+            let mut rtc = cfg.build(now);
             for addr in &self.cfg.candidates {
                 if let Ok(c) = Candidate::host(*addr, "udp") {
                     rtc.add_local_candidate(c);
@@ -833,6 +848,13 @@ impl Sfu {
 
     /// Sends one frame of `src` to every admitted receiver that has `src` on a slot.
     fn forward(&mut self, now: Instant, src: &Pid, d: &MediaData, work: &mut VecDeque<Work>) {
+        // Audio has no resend payload type, so `str0m` would not ask for lost microphone packets.
+        if let Some(sp) = self.peers.get_mut(src)
+            && Some(d.mid) == sp.audio_in
+            && let Some(rx) = sp.rtc.direct_api().stream_rx_by_mid(d.mid, None)
+        {
+            rx.suppress_nack(false);
+        }
         let Some(sp) = self.peers.get(src) else { return };
         let is_audio = Some(d.mid) == sp.audio_in;
         let is_video = Some(d.mid) == sp.video_in;
