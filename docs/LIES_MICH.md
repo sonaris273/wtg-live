@@ -50,21 +50,22 @@ So präsentierst du:
 
 Mit Shift+D siehst du eine kleine Übersicht: wie gut die Verbindung zu jedem Gast ist.
 
-## Das Angebot links (nur du siehst es)
+## Das Angebot links (nur du siehst die Regler)
 
-Links neben den Folien steht eine schmale Leiste „Angebot erstellen“. Dein Gast sieht sie nie, auch nicht
-im Call. Dort trägst du während des Gesprächs ein, was du über den Kunden erfährst: sein Alter und vier
+Links neben den Folien steht eine schmale Leiste „Angebot erstellen“. Dein Gast sieht die Leiste nie,
+auch nicht im Call. Dort trägst du während des Gesprächs ein, was du über den Kunden erfährst: sein Alter und vier
 Regler von 1 bis 10 (Arbeitserfahrung, Abschluss / Ausbildung, Kompetenzlevel, Englischlevel). Oben in der
 Leiste siehst du sofort den Preis.
 
 Auf Folie 16 „Individuelle Kalkulation“ sieht dann jeder die Preiskarte „Dein Preis“. Bewegst du einen
-Regler, ändern sich die Zahlen dort live, auch beim Gast. Zum Gast geht nur der fertige Preis, nie das
-Alter oder die Reglerwerte.
+Regler, ändern sich die Zahlen dort live, auch beim Gast. Was du links einstellst, sieht dein Kunde auf
+Folie 16 als Erklärung seines Preises: unter „So setzt sich dein Preis zusammen“ steht jede Stufe mit
+ihrem Betrag, und das Alter, wenn du eins eingetragen hast.
 
 - Mit dem Pfeil oben rechts machst du die Leiste klein. Unten links bleibt ein Knopf mit dem Monatspreis;
   ein Klick holt die Leiste zurück. Die Folien werden dabei wieder groß.
-- Deine Einstellungen bleiben auch nach dem Neuladen erhalten. „Zurücksetzen“ stellt alles auf 5 zurück –
-  am besten vor jedem neuen Kunden.
+- Deine Einstellungen bleiben auch nach dem Neuladen und bei einem neuen Call erhalten. „Zurücksetzen“
+  stellt alles auf 5 zurück – am besten vor jedem neuen Kunden.
 - Hast du einen Regler mit der Maus verstellt, blättert dein Klicker danach wie gewohnt die Folien. Nur
   solange du im Alters-Feld tippst (oder einen Regler mit der Tastatur bedienst), blättern die Pfeiltasten
   nicht.

@@ -227,8 +227,8 @@ pub struct Presentation {
     pub at: u64,
 }
 
-/// The offer price shown on the price slide (spec 13, deviation 26). Only computed figures: the
-/// presenter's inputs (qualifications, age) never leave his browser.
+/// The offer price shown on the price slide (spec 13, deviation 26): the computed figures and, since the
+/// owner wants the buyer to see why, the inputs behind them (`why`), shown on the slide as the explanation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS))]
@@ -245,6 +245,67 @@ pub struct Price {
     pub months: u32,
     /// Effective annual interest of the instalments, tenths of a percent.
     pub apr_tenths: u32,
+    /// Why this price: the chosen levels, the age and what each takes off. Absent from older presenters:
+    /// the slide then shows the card without the explanation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub why: Option<PriceWhy>,
+}
+
+/// The four qualification levels (1..=10), keyed as in the panel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Levels {
+    pub work: u32,
+    pub degree: u32,
+    pub skill: u32,
+    pub english: u32,
+}
+
+/// What each factor takes off the price, euro cents (`age` is 0 without an age).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+pub struct Amounts {
+    pub work: u32,
+    pub degree: u32,
+    pub skill: u32,
+    pub english: u32,
+    pub age: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS))]
+/// The explanation shown to everyone on the price slide: what the presenter chose, and (when the price
+/// rule is a sum) what each factor takes off. Unknown keys are dropped when parsing, so the server
+/// forwards exactly these fields.
+pub struct PriceWhy {
+    /// Age in years (18..=35), or null when none (or no valid one) is entered.
+    pub age: Option<u32>,
+    pub levels: Levels,
+    /// Per-factor amounts; absent when the price rule is not a sum of per-factor amounts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "ts", ts(optional))]
+    pub amounts: Option<Amounts>,
+}
+
+impl PriceWhy {
+    /// Levels 1..=10, age none or 18..=35, each amount and their sum at most `total`, no age amount
+    /// without an age.
+    pub fn valid(&self, total: u32) -> bool {
+        let l = &self.levels;
+        let levels_ok = [l.work, l.degree, l.skill, l.english].iter().all(|v| (1..=10).contains(v));
+        let age_ok = self.age.is_none_or(|a| (18..=35).contains(&a));
+        let amounts_ok = self.amounts.is_none_or(|a| {
+            let all = [a.work, a.degree, a.skill, a.english, a.age];
+            all.iter().all(|v| *v <= total)
+                && all.iter().map(|v| u64::from(*v)).sum::<u64>() <= u64::from(total)
+                && (self.age.is_some() || a.age == 0)
+        });
+        levels_ok && age_ok && amounts_ok
+    }
 }
 
 impl Price {
@@ -256,6 +317,7 @@ impl Price {
             && self.list_monthly <= 1_000_000
             && (1..=120).contains(&self.months)
             && self.apr_tenths <= 1000
+            && self.why.is_none_or(|w| w.valid(self.total))
     }
 }
 
@@ -583,6 +645,27 @@ mod tests {
             r#"{"t":"price","price":{"total":100,"offer":10,"monthly":1,"listMonthly":1,"months":0,"aprTenths":0}}"#;
         assert_eq!(parse_client(months), Err(ParseError::Invalid));
         assert_eq!(parse_client(r#"{"t":"price","price":{"total":-1}}"#), Err(ParseError::Invalid));
+        assert_eq!(price.why, None, "without an explanation (older presenters)");
+        let why = r#"{"t":"price","price":{"total":119900,"offer":87233,"monthly":78,"listMonthly":107,"months":12,"aprTenths":130,
+            "why":{"age":18,"levels":{"work":5,"degree":5,"skill":5,"english":5},
+            "amounts":{"work":6667,"degree":6667,"skill":6667,"english":6666,"age":6000}}}}"#;
+        let ClientMsg::Price { price: p2 } = parse_client(why).unwrap() else { panic!() };
+        assert_eq!(p2.why.and_then(|w| w.age), Some(18));
+        let bad = [
+            why.replace(r#""age":18"#, r#""age":17"#),
+            why.replace(r#""work":5"#, r#""work":11"#),
+            why.replace(r#""skill":5"#, r#""skill":0"#),
+            why.replace(r#""age":6000"#, r#""age":200000"#),
+            why.replace(r#""work":6667"#, r#""work":119900"#),
+            why.replace(r#""age":18,"#, r#""age":null,"#),
+        ];
+        for b in &bad {
+            assert_eq!(parse_client(b), Err(ParseError::Invalid), "{b}");
+        }
+        let no_amounts = r#"{"t":"price","price":{"total":119900,"offer":93233,"monthly":83,"listMonthly":107,"months":12,"aprTenths":130,
+            "why":{"age":null,"levels":{"work":5,"degree":5,"skill":5,"english":5}}}}"#;
+        let ClientMsg::Price { price: p3 } = parse_client(no_amounts).unwrap() else { panic!() };
+        assert_eq!(p3.why.map(|w| w.amounts), Some(None), "levels without amounts are fine");
         let s = ServerMsg::Price { price }.to_json();
         assert!(s.starts_with(r#"{"t":"price","price":{"total":119900"#), "{s}");
         assert_eq!(ServerMsg::Price { price }.rev(), None);

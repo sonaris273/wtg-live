@@ -3,6 +3,7 @@
 // (all four sliders at 5, no age: 1.199,00 € → 932,33 €, 266,67 € = 22,2 % off, 83 €/month, struck
 // through 107 €/month) plus an age rule that was simply made up. Replace the constants (or the
 // function) here once the IT team has confirmed their rule; see README.md next to this file.
+// It also returns the explanation shown on the slide (`why`: levels, age, what each takes off).
 // Pure module: no DOM, no imports, so the unit test runs it directly.
 
 /** Full price incl. VAT, in euro cents. */
@@ -47,9 +48,23 @@ export interface OfferInput {
   levels: Record<Qualification, number>;
 }
 
-/** Only these figures leave the presenter's browser (the protocol's `price`). */
+/** Per-factor amounts in euro cents (what each factor takes off); `age` is 0 without a valid age. */
+export type Amounts = Record<Qualification | 'age', number>;
+
+/** Why this price: shown to everyone on slide 16 as the explanation (and sent to guests for that). */
+export interface PriceWhy {
+  /** Valid age (AGE_MIN..AGE_MAX) or null. */
+  age: number | null;
+  levels: Record<Qualification, number>;
+  /** Per-factor amounts that add up to total − offer to the cent; omitted (undefined) when the rule is
+   * not a sum of per-factor amounts: the slide then shows levels and bars without amounts. */
+  amounts?: Amounts;
+}
+
+/** What leaves the presenter's browser (the protocol's `price`): the six figures and the explanation. */
 export interface PriceFigures {
   total: number; offer: number; monthly: number; listMonthly: number; months: number; aprTenths: number;
+  why?: PriceWhy;
 }
 
 export const defaultInput = (): OfferInput => ({
@@ -70,14 +85,40 @@ export function instalment(euros: number): number {
   return r === 0 ? euros / MONTHS : (euros * r) / (1 - (1 + r) ** -MONTHS);
 }
 
-export function computePrice(input: OfferInput): PriceFigures {
-  let discount = 0;
+/** The unrounded discount of each factor in cents. Replace this (and BASE_CENTS) with the real rule. If
+ * the real rule is not a sum of per-factor amounts, make `computePrice` return `why` without `amounts`. */
+function discounts(input: OfferInput): Amounts {
+  const d = { work: 0, degree: 0, skill: 0, english: 0, age: 0 };
   for (const q of QUALIFICATIONS) {
-    discount += (MAX_DISCOUNT_CENTS[q] * (level(input.levels[q]) - LEVEL_MIN)) / (LEVEL_MAX - LEVEL_MIN);
+    d[q] = (MAX_DISCOUNT_CENTS[q] * (level(input.levels[q]) - LEVEL_MIN)) / (LEVEL_MAX - LEVEL_MIN);
   }
   const age = validAge(input.age);
-  if (age !== null) discount += (AGE_MAX_DISCOUNT_CENTS * (AGE_MAX - age)) / (AGE_MAX - AGE_MIN);
+  if (age !== null) d.age = (AGE_MAX_DISCOUNT_CENTS * (AGE_MAX - age)) / (AGE_MAX - AGE_MIN);
+  return d;
+}
+
+/** Rounds `raw` to whole cents so that they add up to exactly `target` (largest remainder): the rows on
+ * the slide then sum to "Du sparst" to the cent. Scaled down first if the price was clamped at 0. */
+export function splitCents(raw: Amounts, target: number): Amounts {
+  const keys = Object.keys(raw) as (keyof Amounts)[];
+  const sum = keys.reduce((a, k) => a + raw[k], 0);
+  const out = { work: 0, degree: 0, skill: 0, english: 0, age: 0 };
+  if (sum <= 0 || target <= 0) return out;
+  const scaled = keys.map(k => ({ k, v: (raw[k] * target) / sum }));
+  for (const x of scaled) out[x.k] = Math.floor(x.v + 1e-9);
+  let left = target - keys.reduce((a, k) => a + out[k], 0);
+  // Order by remainder, ties in the panel's order: deterministic.
+  const byRest = [...scaled].sort((a, b) => (b.v - Math.floor(b.v + 1e-9)) - (a.v - Math.floor(a.v + 1e-9)));
+  for (let i = 0; left > 0 && byRest.length > 0; i = (i + 1) % byRest.length, left--) out[(byRest[i] as { k: keyof Amounts }).k] += 1;
+  return out;
+}
+
+export function computePrice(input: OfferInput): PriceFigures {
+  const raw = discounts(input);
+  const discount = Object.values(raw).reduce((a, b) => a + b, 0);
   const offer = Math.max(0, Math.min(BASE_CENTS, Math.round(BASE_CENTS - discount)));
+  const levels = { work: 0, degree: 0, skill: 0, english: 0 };
+  for (const q of QUALIFICATIONS) levels[q] = level(input.levels[q]);
   return {
     total: BASE_CENTS,
     offer,
@@ -85,6 +126,7 @@ export function computePrice(input: OfferInput): PriceFigures {
     listMonthly: Math.round(instalment(BASE_CENTS / 100)),
     months: MONTHS,
     aprTenths: Math.round(APR * 1000),
+    why: { age: validAge(input.age), levels, amounts: splitCents(raw, BASE_CENTS - offer) },
   };
 }
 

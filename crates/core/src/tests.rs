@@ -226,7 +226,7 @@ fn guest_applies_presentation_host_keeps_its_own() {
 }
 
 fn price(offer: u32) -> wtg_proto::Price {
-    wtg_proto::Price { total: 119_900, offer, monthly: 83, list_monthly: 107, months: 12, apr_tenths: 130 }
+    wtg_proto::Price { total: 119_900, offer, monthly: 83, list_monthly: 107, months: 12, apr_tenths: 130, why: None }
 }
 
 #[test]
@@ -254,7 +254,7 @@ fn host_sends_price_only_when_admitted_and_the_server_knows_it_guests_show_it() 
     let m = sent(&c);
     assert_eq!(m.len(), 1);
     assert_eq!(m[0]["price"]["offer"], 90_000);
-    assert_eq!(m[0]["price"].as_object().map(|o| o.len()), Some(6), "only the six computed figures: {m:?}");
+    assert_eq!(m[0]["price"].as_object().map(|o| o.len()), Some(6), "the six figures (no `why` given): {m:?}");
     assert!(sent(&h.i(Input::Price { price: price(90_000) })).is_empty(), "unchanged price not re-sent");
     // A snapshot that already has the host's price: nothing re-sent.
     let c = h.srv(json!({"t":"joined","rev":3,"call":"cccccccccccc","roster":[member(ME, "host", "Tim")],

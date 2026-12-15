@@ -284,7 +284,21 @@ fn price_is_host_only_broadcast_without_rev_and_in_snapshot_until_the_call_ends(
     let mut h = H::new();
     let (room, _, _, _) = host_live(&mut h, 1);
     let (_, _) = guest_in(&mut h, 1, 2, &room, "Anna");
-    let p = Price { total: 119_900, offer: 93_233, monthly: 83, list_monthly: 107, months: 12, apr_tenths: 130 };
+    let why = PriceWhy {
+        age: Some(24),
+        levels: Levels { work: 5, degree: 5, skill: 5, english: 5 },
+        amounts: Some(Amounts { work: 6667, degree: 6667, skill: 6667, english: 6666, age: 0 }),
+    };
+    // The explanation (levels, age, amounts) travels and is stored with the figures.
+    let p = Price {
+        total: 119_900,
+        offer: 93_233,
+        monthly: 83,
+        list_monthly: 107,
+        months: 12,
+        apr_tenths: 130,
+        why: Some(why),
+    };
     // A guest cannot set it.
     let out = h.msg(2, ClientMsg::Price { price: p });
     assert_eq!(error_code(&out, 2), Some(ErrorCode::Unauthorized));

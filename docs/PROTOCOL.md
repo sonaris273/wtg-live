@@ -41,7 +41,7 @@ error code is missing here.
 | `end` | — | host ends the call for everyone |
 | `ping` | `ts` | client clock in ms |
 | `name` | `name` | display name change |
-| `price` | `price: {total, offer, monthly, listMonthly, months, aprTenths}` | host only, admitted; the offer price on the price slide (see "Offer price" below). Sent only to servers whose `welcome.features` contains `price` |
+| `price` | `price: {total, offer, monthly, listMonthly, months, aprTenths, why?}` | host only, admitted; the offer price on the price slide (see "Offer price" below). Sent only to servers whose `welcome.features` contains `price` |
 
 ## Server → client
 
@@ -65,16 +65,28 @@ error code is missing here.
 | `ended` | `by` | the call is over |
 | `pong` | `ts`, `serverTime` | echo of `ping.ts`; used for the clock offset |
 | `quality` | `list: [{pid, s, layer, est}]` | host only, every 5 s, for the presenter overlay (Shift+D) |
-| `price` | `price: {total, offer, monthly, listMonthly, months, aprTenths}` | to everyone in the call when the host changes the offer price; no `rev` |
+| `price` | `price: {total, offer, monthly, listMonthly, months, aprTenths, why?}` | to everyone in the call when the host changes the offer price; no `rev` |
 
 ## Offer price (additive, deviation 26)
 
-The presenter sets the buyer's qualifications in a panel only his page has; his browser computes the
-price and sends only the figures: `total` and `offer` in euro cents, `monthly` and `listMonthly` in whole
-euros, `months` (instalments) and `aprTenths` (effective annual interest in tenths of a percent). The
-inputs (qualification levels, age) are never sent. The server checks the bounds (`offer <= total <=
-10,000,000`, `monthly`, `listMonthly <= 1,000,000`, `1 <= months <= 120`, `aprTenths <= 1000`; else
-`bad_message`), stores the last price for the call (reset when the call ends) and forwards it to every
+The presenter sets the buyer's qualifications in a panel only his page has (the controls never exist on
+a guest page); his browser computes the price and sends the figures: `total` and `offer` in euro cents,
+`monthly` and `listMonthly` in whole euros, `months` (instalments) and `aprTenths` (effective annual
+interest in tenths of a percent). Since the owner asked for the price slide to explain the price, it also
+sends the optional explanation `why`, which every participant receives and slide 16 shows:
+
+    why: { age: null | 18..35,
+           levels:  { work, degree, skill, english },          // each 1..10
+           amounts?: { work, degree, skill, english, age } }    // euro cents taken off per factor
+
+`amounts` is absent when the price rule is not a sum of per-factor amounts (the slide then shows levels
+and bars only); without `why` the slide shows the price card alone (older presenters). The web client's
+amounts add up to `total - offer` to the cent. The server checks the bounds (`offer <= total <=
+10,000,000`, `monthly`, `listMonthly <= 1,000,000`, `1 <= months <= 120`, `aprTenths <= 1000`; in `why`:
+levels `1..=10`, age null or `18..=35`, each amount `<= total`, the sum of the amounts `<= total`, `age`
+amount `0` when `age` is null; else `bad_message`). It does not require the amounts to equal
+`total - offer`, so a real rule with different rounding is not rejected. Unknown keys are dropped when
+parsing, so exactly the fields above are forwarded. The server stores the last price for the call (reset when the call ends) and forwards it to every
 admitted participant, including the host. `joined` carries it, so late joiners and reloading guests see
 the current price; a host whose own price differs from the snapshot re-sends it after `joined` (as with
 `present`), which also restores it after a server restart.

@@ -364,6 +364,9 @@ pub fn typescript() -> String {
         <wtg_proto::LayerCtl as TS>::decl(&cfg),
         <wtg_proto::QualityRow as TS>::decl(&cfg),
         <wtg_proto::Price as TS>::decl(&cfg),
+        <wtg_proto::PriceWhy as TS>::decl(&cfg),
+        <wtg_proto::Levels as TS>::decl(&cfg),
+        <wtg_proto::Amounts as TS>::decl(&cfg),
         <wtg_proto::ErrorCode as TS>::decl(&cfg),
     ];
     let mut out = String::from(

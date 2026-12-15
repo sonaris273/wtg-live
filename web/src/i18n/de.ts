@@ -207,7 +207,8 @@ export const de = {
   offer: {
     panelAria: 'Angebot (nur für dich sichtbar)',
     title: 'Angebot erstellen',
-    onlyYou: 'Nur du siehst das',
+    onlyYou: 'Nur du siehst die Regler',
+    onSlide: 'Alter und Stufen stehen als Erklärung auf Folie 16.',
     minimise: 'Angebot verkleinern',
     restore: 'Angebot öffnen',
     personal: 'Persönliche Daten',
@@ -242,6 +243,11 @@ export const de = {
     youSave: 'Du sparst',
     savePct: (pct: string) => `−${pct} %`,
     foot: 'Einmalig · Kein Abo · Alles drin',
+    // The explanation on slide 16: what was chosen and what each takes off
+    whyTitle: 'So setzt sich dein Preis zusammen',
+    whyAge: 'Alter',
+    years: (n: number) => `${n} Jahre`,
+    minus: (amount: string) => `−${amount}`,
   },
 } as const;
 

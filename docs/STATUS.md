@@ -454,9 +454,8 @@ Done and verified:
   `web/src/offer/slide.ts` (slide 16 rebuilt as a live price card for everyone, figures tween in 550 ms),
   styles at the end of `web/src/styles/app.css`, strings in `de.ts` under `offer`.
 - e2e `e2e/offer.test.cjs` (media stubbed), 5 tests, all pass:
-  - a guest page has no panel element (nor its labels); no WebSocket frame the guest receives, and none
-    the host sends, contains `age`, `levels` or a slider key; every `price` message has exactly the six
-    figure keys;
+  - a guest page has no panel element (nor its labels); every `price` message has exactly the documented
+    keys (since the explanation below: the six figures plus `why`);
   - the presenter moves a slider → the guest's slide 16 has the new figures after 4-5 ms and shows the
     settled numbers after ~550 ms (the tween), on loopback;
   - a late joiner gets the price in `joined`; a guest reload and a presenter reload keep it; the presenter
@@ -482,3 +481,44 @@ the HD test, verbatim `AssertionError [ERR_ASSERTION]: HD at >= 85 % of the 720p
 
 Not verified: other browsers than Chromium; touch devices (a swipe on a slider is kept from paging the
 slides by code, not tested); a real CRM price rule.
+
+### Explanation on slide 16 ("So setzt sich dein Preis zusammen", 2026-12-15)
+
+Owner's follow-up: the buyer sees why he gets this price. This reverses the earlier rule that age and
+levels never leave the presenter's browser; the controls still exist only on his page. The panel is not
+reset when a new call starts (owner's decision).
+
+Done and verified:
+- `price` gained the optional `why: {age, levels, amounts?}` (`docs/PROTOCOL.md`); the server checks
+  levels 1–10, age null or 18–35, each amount and their sum `<= total`, no age amount without an age
+  (not the exact sum, so a real rule with other rounding passes), stores and broadcasts it, `joined.price`
+  carries it. Unit tests: `price_is_bounded_and_round_trips` (proto: valid and six invalid `why`s, `why`
+  without amounts), the room price test with a `why`, the engine test without one.
+- Formula: `discounts` gives raw per-factor cents, `splitCents` (largest remainder) makes them whole cents
+  that add up to `total - offer`; `why.amounts` may be left out for a rule that is not a sum (README).
+  `cd web && npm test`: 5 tests pass, one of them checks the sum to the cent over 56 inputs (default, all 1,
+  all 10 with age 18, all 7 with 24, all 2 with 35, all 9 with 40 (out of range), and 50 mixed level
+  combinations with no age and ages 18, 21, 29, 33), level 1 gives 0 €, all 10 + age 18 gives
+  4 × 150 € + 60 €.
+- Slide 16 (`web/src/offer/slide.ts`, CSS at the end of `app.css`): heading, one row per slider (inline
+  SVG icon in one stroke style, label as in the panel, "n/10" and a level bar gliding in 0.55 s, the amount
+  tweened with the price), an "Alter" row only with a valid age; a level-1 row shows "0,00 €" muted and an
+  empty bar. Without `why` the old layout (card only) is used.
+- e2e `e2e/offer.test.cjs`, 5 tests, all pass (`cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node
+  --experimental-strip-types --no-warnings --test --test-concurrency=1 offer.test.cjs`):
+  - the guest page has no panel, chip, age field, range input or panel-only text, and the slide has no
+    controls; every `price` and `joined.price` the guest receives, the host sends or receives has exactly
+    the six figure keys plus `why` with keys `age`, `levels` (exactly the four), `amounts` (exactly the
+    five), all in range; no other message carries `levels`, `why` or `amounts`;
+  - default (4 rows, 5/10, −66,67/−66,67/−66,67/−66,66 €); after age 18 and sliders the guest's rows
+    show the matching levels, bar widths and amounts (5 rows), the host's slide the same; removing the age
+    removes the row on the guest; a level-1 row shows "0,00 €" and an empty bar; in every check the row
+    amounts add up to "Du sparst" to the cent;
+  - a late joiner and a reloaded guest show the rows;
+  - layout with 4 rows and with 5 rows at maximum values (all 10, age 18): the block stays in the title
+    column, clear of the lead, the card and the footer, rows do not overlap, nothing inside a row leaves
+    it or overflows, label/level/amount do not collide; guest 1920x1080 and 800x450, host 1440x900 and
+    960x600 with the panel.
+
+Known and left: at 800x450 on the presenter's own page with the panel minimised, the chip (moved up by the
+narrow-window rule) covers part of the "Alter" row; guests never have the chip.

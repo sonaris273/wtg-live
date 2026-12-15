@@ -218,7 +218,26 @@ months: number,
 /**
  * Effective annual interest of the instalments, tenths of a percent.
  */
-aprTenths: number, };
+aprTenths: number, 
+/**
+ * Why this price: the chosen levels, the age and what each takes off. Absent from older presenters:
+ * the slide then shows the card without the explanation.
+ */
+why?: PriceWhy, };
+
+export type PriceWhy = { 
+/**
+ * Age in years (18..=35), or null when none (or no valid one) is entered.
+ */
+age: number | null, levels: Levels, 
+/**
+ * Per-factor amounts; absent when the price rule is not a sum of per-factor amounts.
+ */
+amounts?: Amounts, };
+
+export type Levels = { work: number, degree: number, skill: number, english: number, };
+
+export type Amounts = { work: number, degree: number, skill: number, english: number, age: number, };
 
 export type ErrorCode = "room_not_found" | "room_full" | "lobby_full" | "denied" | "unauthorized" | "proto_version" | "rate_limited" | "duplicate_session" | "bad_message" | "call_ended" | "server_busy" | "internal";
 

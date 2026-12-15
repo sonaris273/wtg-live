@@ -1,6 +1,7 @@
-// The seller's offer panel and the live price slide (deviation 26), with media stubbed: the panel exists
-// only for the presenter, guests receive only the computed price figures, slide 16 follows the panel live,
-// late joiners and reloads keep the price, the panel shrinks the stage, keys in it do not page.
+// The seller's offer panel and the live price slide (deviation 26), with media stubbed: the panel and its
+// controls exist only for the presenter; guests receive the computed figures plus the explanation (age, the
+// four levels, per-factor amounts) and nothing else; slide 16 follows the panel live with one row per factor;
+// late joiners and reloads keep it; the panel shrinks the stage; keys in it do not page.
 'use strict';
 const { test, before, after, afterEach } = require('node:test');
 const assert = require('node:assert');
@@ -13,9 +14,34 @@ const F = require('../web/src/offer/formula.ts');
 const OUT = path.join(SCRATCH, 'offer');
 fs.mkdirSync(OUT, { recursive: true });
 const WIDE = { viewport: { width: 1440, height: 900 } };
-/** Keys of the inputs; none of them may ever reach a guest or the server. */
-const SECRET_KEYS = ['"age"', '"levels"', '"work"', '"degree"', '"skill"', '"english"'];
-const PRICE_KEYS = ['aprTenths', 'listMonthly', 'monthly', 'months', 'offer', 'total'];
+/** The documented keys of `price` (PROTOCOL.md): the six figures, plus the optional explanation `why`. */
+const FIGURE_KEYS = ['aprTenths', 'listMonthly', 'monthly', 'months', 'offer', 'total'];
+const WHY_KEYS = ['age', 'amounts', 'levels'];
+const LEVEL_KEYS = ['degree', 'english', 'skill', 'work'];
+const AMOUNT_KEYS = ['age', 'degree', 'english', 'skill', 'work'];
+/** Labels that only the panel has; the slide's rows use the factor names, never these. */
+const PANEL_ONLY = ['Alter (Jahre)', 'Angebot erstellen', 'Zurücksetzen', 'Preisformel noch nicht bestätigt'];
+/** Asserts that a `price` object has exactly the documented keys and nothing else. */
+function priceShape(p, what) {
+  const keys = Object.keys(p).sort();
+  assert.deepStrictEqual(keys.filter(k => k !== 'why'), FIGURE_KEYS, `${what}: the six figures`);
+  if (!('why' in p)) return;
+  const w = p.why;
+  assert.ok(Object.keys(w).every(k => WHY_KEYS.includes(k)) && 'age' in w && 'levels' in w, `${what}: why keys ${Object.keys(w)}`);
+  assert.ok(w.age === null || (Number.isInteger(w.age) && w.age >= 18 && w.age <= 35), `${what}: age ${w.age}`);
+  assert.deepStrictEqual(Object.keys(w.levels).sort(), LEVEL_KEYS, `${what}: level keys`);
+  for (const v of Object.values(w.levels)) assert.ok(Number.isInteger(v) && v >= 1 && v <= 10, `${what}: level ${v}`);
+  if ('amounts' in w) {
+    assert.deepStrictEqual(Object.keys(w.amounts).sort(), AMOUNT_KEYS, `${what}: amount keys`);
+    for (const v of Object.values(w.amounts)) assert.ok(Number.isInteger(v) && v >= 0, `${what}: amount ${v}`);
+  }
+}
+/** "−66,67 €" / "0,00 €" / "1.200,00 €" in cents. */
+const cents = t => {
+  const m = /^(−)?([\d.]+),(\d\d) €$/.exec(t.trim());
+  assert.ok(m, `an amount: "${t}"`);
+  return Number(m[2].replace(/\./g, '')) * 100 + Number(m[3]);
+};
 
 let browser, server;
 const open = [];
@@ -49,6 +75,33 @@ const priceOn = page => page.evaluate(() => {
   const t = f => r.querySelector(`[data-f="${f}"]`).textContent;
   return { offer: Number(r.dataset.offer), monthly: Number(r.dataset.monthly), offerText: t('offer'), monthlyText: t('monthly'), saveText: t('save'), pct: t('pct') };
 });
+/** The explanation block as the page shows it: visible rows with label, level text, bar width and amount. */
+const whyOn = page => page.evaluate(() => {
+  const r = document.querySelector('.slide.price .pslide'), b = r.querySelector('.ps-why');
+  const rows = [...b.querySelectorAll('.pw-row')].filter(e => !e.hidden && getComputedStyle(e).display !== 'none').map(e => {
+    const bar = e.querySelector('.pw-bar i');
+    return { k: e.dataset.k, label: e.querySelector('b').textContent, lv: e.querySelector('[data-lv]').textContent, amt: e.querySelector('[data-amt]').textContent, bar: bar ? Math.round(parseFloat(bar.style.width) * 100) / 100 : null };
+  });
+  return { shown: !b.hidden && b.getBoundingClientRect().height > 0, title: b.querySelector('h3').textContent, rows, save: r.querySelector('[data-f="save"]').textContent, why: r.dataset.why };
+});
+const LABELS = { work: 'Arbeitserfahrung', degree: 'Abschluss / Ausbildung', skill: 'Kompetenzlevel', english: 'Englischlevel', age: 'Alter' };
+/** Waits until the page's rows show exactly what `computePrice(inp)` explains, numbers settled, and checks the sum. */
+async function rowsMatch(page, inp, what) {
+  const p = expected(inp), w = p.why;
+  const want = [...['work', 'degree', 'skill', 'english'].map(k => ({
+    k, label: LABELS[k], lv: `${w.levels[k]}/10`, amt: w.amounts[k] > 0 ? `−${F.euros(w.amounts[k])}` : F.euros(0),
+    bar: Math.round(((w.levels[k] - 1) / 9) * 10000) / 100,
+  })), ...(w.age === null ? [] : [{ k: 'age', label: 'Alter', lv: `${w.age} Jahre`, amt: w.amounts.age > 0 ? `−${F.euros(w.amounts.age)}` : F.euros(0), bar: null }])];
+  let got;
+  try {
+    await waitFor(async () => { got = await whyOn(page); return got.shown && JSON.stringify(got.rows) === JSON.stringify(want) && got.save === F.euros(p.total - p.offer); },
+      { timeout: 5000, what });
+  } catch (e) { throw new Error(`${e.message}\n  want rows ${JSON.stringify(want)}, save ${F.euros(p.total - p.offer)}\n  got ${JSON.stringify(got)}`); }
+  assert.strictEqual(got.title, 'So setzt sich dein Preis zusammen');
+  const sum = got.rows.reduce((s, r) => s + cents(r.amt), 0);
+  assert.strictEqual(sum, cents(got.save), `${what}: row amounts add up to "Du sparst" (${sum} vs ${got.save})`);
+  return got;
+}
 const expected = input => F.computePrice(input);
 const input = (levels, age = null) => ({ age, levels: { ...F.defaultInput().levels, ...levels } });
 async function toSlide16(host, guests) {
@@ -66,14 +119,14 @@ async function slide(page, q, from, to) {
   return [before, (await C.state(page)).i];
 }
 
-test('offer panel: only the presenter has it; slide 16 follows it live; guests get only the figures', async () => {
+test('offer panel: only the presenter has it; slide 16 follows it live with the explanation; guests get exactly the documented keys', async () => {
   const host = await person('host', WIDE), guest = await person('guest');
   const hf = frames(host), gf = frames(guest);
   const link = await C.hostStart(host, server);
   await C.guestJoin(host, guest, link, 'Lena');
   await toSlide16(host, [guest]);
 
-  // The guest page has no panel, no chip, no slider, no age field, not even hidden.
+  // The guest page has no panel, no chip, no slider, no age field, no panel text, not even hidden.
   const dom = await guest.page.evaluate(() => ({
     panel: !!document.querySelector('#offer, #offer-chip, #o-age, input[type=range]'),
     html: document.documentElement.outerHTML,
@@ -81,12 +134,15 @@ test('offer panel: only the presenter has it; slide 16 follows it live; guests g
   }));
   assert.strictEqual(dom.panel, false, 'no panel element in the guest DOM');
   assert.strictEqual(dom.bodyOffer, false);
-  for (const label of ['Arbeitserfahrung', 'Englischlevel', 'Alter (Jahre)']) assert.ok(!dom.html.includes(label), `guest DOM has no "${label}"`);
+  for (const label of PANEL_ONLY) assert.ok(!dom.html.includes(label), `guest DOM has no "${label}"`);
+  assert.strictEqual(await guest.page.evaluate(() => document.querySelectorAll('.pslide input, .pslide button, .pslide [contenteditable]').length), 0, 'the slide has no controls');
 
   // Before anything is touched: the all-5 default, as on the IT team's page.
   const d = expected(F.defaultInput());
   let g = await priceOn(guest.page);
   assert.deepStrictEqual([g.offer, g.offerText, g.monthlyText, g.saveText, g.pct], [d.offer, '932,33 €', '83 €', '266,67 €', '−22,2 %']);
+  let rows = await rowsMatch(guest.page, F.defaultInput(), 'guest default');
+  assert.deepStrictEqual(rows.rows.map(r => r.k), ['work', 'degree', 'skill', 'english'], 'four rows without an age');
 
   // The seller: age 18, Arbeitserfahrung 8 (arrow keys in the focused slider), then Englischlevel 10.
   await host.page.fill('#o-age', '18');
@@ -99,6 +155,8 @@ test('offer panel: only the presenter has it; slide 16 follows it live; guests g
   assert.strictEqual((await C.state(host.page)).mode, 'deck', 'B in the age field does not open Face to Face');
   assert.strictEqual(await host.page.inputValue('#o-age'), '18', 'letters and spaces are not taken as an age');
   await waitFor(async () => (await priceOn(guest.page)).offer === expected(input({ work: 8 }, 18)).offer, { what: 'guest price after age and slider' });
+  rows = await rowsMatch(guest.page, input({ work: 8 }, 18), 'guest after age 18 and Arbeitserfahrung 8');
+  assert.deepStrictEqual(rows.rows.map(r => r.k), ['work', 'degree', 'skill', 'english', 'age'], 'five rows with an age');
 
   // Delay: the last slider step until the guest's slide has the figures, and until its numbers settle.
   await host.page.focus('#o-english');
@@ -121,18 +179,35 @@ test('offer panel: only the presenter has it; slide 16 follows it live; guests g
   // The panel's own summary and the slider badge.
   assert.strictEqual(await C.text(host.page, '#offer .o-m b'), `${last.monthly} €/Monat`);
   assert.strictEqual(await C.text(host.page, '#offer [data-v="english"]'), '10/10');
+  rows = await rowsMatch(guest.page, input({ work: 8, english: 10 }, 18), 'guest after Englischlevel 10');
+  const hostRows = await rowsMatch(host.page, input({ work: 8, english: 10 }, 18), 'host slide');
+  assert.deepStrictEqual(hostRows.rows, rows.rows, 'host slide shows the same rows');
 
-  // Frames: the guest never received (and the host never sent) the inputs; prices are the six figures.
+  // Removing the age removes the row on the guest; the price follows.
+  await host.page.fill('#o-age', '');
+  rows = await rowsMatch(guest.page, input({ work: 8, english: 10 }), 'guest after the age is removed');
+  assert.deepStrictEqual(rows.rows.map(r => r.k), ['work', 'degree', 'skill', 'english'], 'age row gone');
+  // A level-1 row: no amount, an empty bar.
+  await slide(host.page, 'skill', 5, 1);
+  rows = await rowsMatch(guest.page, input({ work: 8, english: 10, skill: 1 }), 'guest with Kompetenzlevel 1');
+  assert.deepStrictEqual(rows.rows.find(r => r.k === 'skill'), { k: 'skill', label: 'Kompetenzlevel', lv: '1/10', amt: '0,00 €', bar: 0 });
+
+  // Frames: price messages carry exactly the documented keys; nothing else carries the levels or the age.
   await sleep(300);
+  const parsed = list => list.map(m => JSON.parse(m));
   for (const [who, list] of [['guest received', gf.rx], ['host sent', hf.tx], ['host received', hf.rx]]) {
-    const leak = list.filter(m => SECRET_KEYS.some(k => m.includes(k)));
-    assert.deepStrictEqual(leak, [], `${who}: no frame with slider values or age`);
+    for (const m of parsed(list)) {
+      if (m.t === 'price') priceShape(m.price, `${who} price`);
+      else if (m.t === 'joined') { if (m.price) priceShape(m.price, `${who} joined.price`); }
+      else assert.ok(!/"(levels|why|amounts)"/.test(JSON.stringify(m)), `${who}: no explanation outside price (${m.t})`);
+    }
   }
-  const prices = gf.rx.map(m => JSON.parse(m)).filter(m => m.t === 'price');
+  const prices = parsed(gf.rx).filter(m => m.t === 'price');
   assert.ok(prices.length >= 3, `guest received price messages (${prices.length})`);
-  for (const m of prices) assert.deepStrictEqual(Object.keys(m.price).sort(), PRICE_KEYS, 'only the computed figures');
-  const joined = gf.rx.map(m => JSON.parse(m)).filter(m => m.t === 'joined');
-  for (const m of joined) assert.ok(!('levels' in m) && !('age' in m));
+  assert.ok(prices.every(m => m.price.why && m.price.why.amounts), 'every price carries the explanation with amounts');
+  const lastWhy = prices.at(-1).price.why;
+  assert.deepStrictEqual(lastWhy, expected(input({ work: 8, english: 10, skill: 1 })).why, 'the last explanation the guest got');
+  assert.ok(prices.some(m => m.price.why.age === 18), 'the age was sent while it was set');
   console.log(`  frames checked: guest received ${gf.rx.length} (${prices.length} price), host sent ${hf.tx.length}`);
 });
 
@@ -153,11 +228,13 @@ test('offer price: late joiner, guest reload and presenter reload keep it; the p
   let p = await priceOn(late.page);
   assert.strictEqual(p.offer, want.offer, 'late joiner sees the current price');
   assert.ok(lf.rx.some(m => m.includes('"t":"joined"') && m.includes(`"offer":${want.offer}`)), 'it came in the snapshot');
-  assert.ok(!lf.rx.some(m => SECRET_KEYS.some(k => m.includes(k))));
+  for (const m of lf.rx.map(x => JSON.parse(x)).filter(m => m.t === 'joined' || m.t === 'price')) if (m.price) priceShape(m.price, `late ${m.t}`);
+  await rowsMatch(late.page, input({ skill: 2, degree: 9 }, 30), 'late joiner');
 
   await guest.page.reload();
   await C.waitPhase(guest.page, 'in_call');
   await waitFor(async () => (await priceOn(guest.page)).offer === want.offer, { what: 'guest after reload' });
+  await rowsMatch(guest.page, input({ skill: 2, degree: 9 }, 30), 'guest after reload');
 
   await host.page.reload();
   await C.waitPhase(host.page, 'in_call');
@@ -232,7 +309,7 @@ test('offer panel: minimise and restore change the stage; remembered; F2F and ca
   await host.page.screenshot({ path: path.join(OUT, 'host-f2f-1440.png') });
 });
 
-test('offer panel in a call: stage between panel and camera rail; price slide renders at 1920x1080 and small', async () => {
+test('offer panel in a call: stage between panel and camera rail; price slide with 4 and 5 rows renders at 1920x1080 and small', async () => {
   const host = await person('host', WIDE), guest = await person('guest', { viewport: { width: 1920, height: 1080 } });
   const link = await C.hostStart(host, server);
   await C.guestJoin(host, guest, link, 'Lena');
@@ -259,6 +336,35 @@ test('offer panel in a call: stage between panel and camera rail; price slide re
     if (left.right > cr.left) bad.push('title column runs into the card');
     const foot = document.querySelector('.ps-foot').getBoundingClientRect();
     if (foot.bottom > slideR.bottom || foot.top < left.bottom) bad.push('footer overlaps');
+    // The explanation: inside the title column, clear of the card and the footer, every row's parts inside
+    // the row, nothing overflowing, rows not overlapping each other.
+    const why = document.querySelector('.ps-why');
+    if (!why || why.hidden) bad.push('no explanation block');
+    else {
+      const wr = why.getBoundingClientRect();
+      if (wr.left < slideR.left || wr.right > cr.left || wr.bottom > foot.top + 0.5 || wr.bottom > left.bottom + 0.5) bad.push('explanation outside its column');
+      const h3 = why.querySelector('h3'), lead = document.querySelector('.ps-lead');
+      if (lead && lead.getBoundingClientRect().bottom > wr.top + 0.5) bad.push('lead runs into the explanation');
+      if (h3.scrollWidth > h3.clientWidth + 1) bad.push('explanation title overflows');
+      const rows = [...why.querySelectorAll('.pw-row')].filter(e => !e.hidden);
+      let prev = -Infinity;
+      for (const row of rows) {
+        const rr = row.getBoundingClientRect();
+        if (rr.top < prev - 0.5) bad.push('rows overlap: ' + row.dataset.k);
+        prev = rr.bottom;
+        if (rr.right > wr.right + 0.5 || rr.bottom > wr.bottom + 0.5) bad.push('row outside the block: ' + row.dataset.k);
+        for (const e of row.querySelectorAll('.pw-ic, svg, b, em, .pw-bar, .pw-amt')) {
+          const r = e.getBoundingClientRect();
+          if (!r.width) continue;
+          if (r.left < rr.left - 0.5 || r.right > rr.right + 0.5 || r.top < rr.top - 0.5 || r.bottom > rr.bottom + 0.5) bad.push(`row ${row.dataset.k}: outside: ${e.className.baseVal ?? e.className} ${e.textContent}`);
+          if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline') bad.push(`row ${row.dataset.k}: overflows: ${e.textContent}`);
+        }
+        const [b, em, amt] = ['b', 'em', '.pw-amt'].map(q => row.querySelector(q).getBoundingClientRect());
+        if (b.right > em.left + 0.5 && em.width) bad.push(`row ${row.dataset.k}: label runs into the level`);
+        if (Math.max(b.right, em.right) > amt.left + 0.5) bad.push(`row ${row.dataset.k}: text runs into the amount`);
+      }
+      bad.push(...[`rows:${rows.length}`]);
+    }
     const p = document.querySelector('#offer');
     if (p) {
       const pr = p.getBoundingClientRect();
@@ -282,19 +388,30 @@ test('offer panel in a call: stage between panel and camera rail; price slide re
     if (c.left < p.right) bad.push('bar under the panel');
     return bad;
   });
-  assert.deepStrictEqual(await layoutCheck(guest.page), [], 'guest 1920x1080');
-  assert.deepStrictEqual(await layoutCheck(host.page), [], 'host 1440x900 with panel');
-  assert.deepStrictEqual(await barCheck(host.page), [], 'control bar 1440x900');
-  await guest.page.screenshot({ path: path.join(OUT, 'price-slide-1920x1080.png') });
-  await host.page.screenshot({ path: path.join(OUT, 'host-call-1440x900.png') });
+  /** Checks guest and host at the current sizes with `n` rows; `sizes` names the shots. */
+  const checkAll = async (n, gName, hName) => {
+    await sleep(900); // bars and numbers settle
+    assert.deepStrictEqual(await layoutCheck(guest.page), [`rows:${n}`], `guest ${gName}`);
+    assert.deepStrictEqual(await layoutCheck(host.page), [`rows:${n}`], `host ${hName} with panel`);
+    assert.deepStrictEqual(await barCheck(host.page), [], `control bar ${hName}`);
+    await guest.page.screenshot({ path: path.join(OUT, `price-slide-${gName}-${n}rows.png`) });
+    await host.page.screenshot({ path: path.join(OUT, `host-call-${hName}-${n}rows.png`) });
+  };
+  // Four rows (no age, the default levels).
+  await checkAll(4, '1920x1080', '1440x900');
+  // Five rows with the largest values: all levels 10, age 18.
+  await host.page.fill('#o-age', '18');
+  for (const q of ['work', 'degree', 'skill', 'english']) await slide(host.page, q, 5, 10);
+  const max = input({ work: 10, degree: 10, skill: 10, english: 10 }, 18);
+  await rowsMatch(guest.page, max, 'guest, all at maximum');
+  await checkAll(5, '1920x1080', '1440x900');
   await guest.page.setViewportSize({ width: 800, height: 450 });
   await host.page.setViewportSize({ width: 960, height: 600 });
-  await sleep(800);
-  assert.deepStrictEqual(await layoutCheck(guest.page), [], 'guest 800x450');
-  assert.deepStrictEqual(await layoutCheck(host.page), [], 'host 960x600 with panel');
-  assert.deepStrictEqual(await barCheck(host.page), [], 'control bar 960x600');
-  await guest.page.screenshot({ path: path.join(OUT, 'price-slide-800x450.png') });
-  await host.page.screenshot({ path: path.join(OUT, 'host-call-960x600.png') });
+  await checkAll(5, '800x450', '960x600');
+  // Back to four rows at the small size.
+  await host.page.fill('#o-age', '');
+  await rowsMatch(guest.page, input({ work: 10, degree: 10, skill: 10, english: 10 }), 'guest, age removed');
+  await checkAll(4, '800x450', '960x600');
   console.log(`  screenshots in ${OUT}`);
 });
 

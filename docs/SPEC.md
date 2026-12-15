@@ -983,3 +983,15 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     longer compared with the prototype (it replaces the prototype's static image), and the parity test
     runs with the panel minimised (its chip is `data-v2`), so the presentation itself is still compared;
     the overview grid keeps the prototype's thumbnail of slide 16.
+    **Explanation on slide 16 (owner's follow-up, reverses the earlier "inputs never leave the seller's
+    browser" rule):** the owner wants the buyer to see why he gets this price, so `price` gained the optional
+    `why` (age or null, the four levels, optionally the amount each factor takes off, in cents). Slide 16
+    shows it to everyone under "So setzt sich dein Preis zusammen": one row per slider (inline SVG icon,
+    the panel's label, "n/10" with a level bar, the amount) and an "Alter" row only with a valid age. The
+    web formula splits `total - offer` over the rows by largest remainder, so they add up to "Du sparst" to
+    the cent (unit-tested); if the real rule is not a sum, `amounts` is left out and the rows show levels
+    and bars only. The server additionally checks levels 1–10, age null or 18–35, each amount and their sum
+    at most `total`, and no age amount without an age; it does not demand the exact sum, so a real rule
+    with other rounding is not rejected. The controls still exist only on the presenter's page; the
+    panel's eyebrow now says "Nur du siehst die Regler". The panel is not reset when a new call starts (the
+    owner's decision).

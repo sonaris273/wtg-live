@@ -9,11 +9,18 @@ ist ausgedacht. Bitte prüft beides und tragt eure Regel ein (Anleitung unten).
 - **Angebots-Leiste (nur Präsentator):** Links neben den Folien sieht nur der Verkäufer eine schmale Leiste
   mit „Alter (Jahre)“ und den vier Reglern (Arbeitserfahrung, Abschluss / Ausbildung, Kompetenzlevel,
   Englischlevel, je 1–10). Sie lässt sich klein machen (unten links bleibt ein Knopf mit dem Monatspreis).
-  Die Eingaben bleiben im Browser des Verkäufers.
+  Die Regler und das Eingabefeld gibt es nur auf der Seite des Verkäufers. Beim Start eines neuen Calls
+  wird die Leiste **nicht** zurückgesetzt (Entscheidung des Auftraggebers); dafür gibt es „Zurücksetzen“.
 - **Preisfolie (Folie 16 „Individuelle Kalkulation“, alle sehen sie):** Die Karte „Dein Preis“ wie auf
-  eurer Seite. Sie ändert sich live, sobald der Verkäufer einen Regler bewegt.
-- **Was zum Kunden geht:** nur die fertig gerechneten Zahlen (Gesamtpreis, Angebot, Monatsrate, alter
-  Monatspreis, Anzahl Raten, Zinssatz). Alter und Reglerwerte verlassen den Browser des Verkäufers nie.
+  eurer Seite, daneben die Erklärung „So setzt sich dein Preis zusammen“: eine Zeile pro Regler (Symbol,
+  Name wie in der Leiste, Stufe „n/10“ mit kleinem Balken, Betrag, z. B. „−66,67 €“) und eine Zeile
+  „Alter“ (z. B. „24 Jahre“), nur wenn ein gültiges Alter eingetragen ist. Die Beträge der Zeilen ergeben
+  zusammen auf den Cent genau „Du sparst“. Alles ändert sich live, sobald der Verkäufer etwas ändert.
+- **Was der Kunde sieht und bekommt:** die Preiskarte und die Erklärung auf Folie 16. Über die Leitung
+  zum Kunden gehen die fertig gerechneten Zahlen (Gesamtpreis, Angebot, Monatsrate, alter Monatspreis,
+  Anzahl Raten, Zinssatz) **und** die Erklärung: das Alter (oder „kein Alter“), die vier Stufen und der
+  Betrag pro Zeile. Mehr nicht – keine Leiste, keine Regler, keine Formel. Wer im Browser des Kunden
+  nachschaut, kann diese Werte also lesen; sie stehen ohnehin sichtbar auf der Folie.
 
 ## Die vorläufige Formel
 
@@ -51,7 +58,17 @@ Alles steht in **einer Datei**: `web/src/offer/formula.ts`.
 
 Ist eure Regel anders aufgebaut (nicht linear, Stufen, Tabellen), ersetzt den Inhalt der Funktion
 `computePrice` in derselben Datei. Sie bekommt Alter und Reglerwerte und gibt die Zahlen zurück; der Rest
-der App muss dafür nicht geändert werden. Die Texte der Leiste und der Folie stehen in
+der App muss dafür nicht geändert werden.
+
+**Die Beträge pro Zeile** rechnet die Funktion `discounts` (ein Rohbetrag in Cent pro Regler und fürs
+Alter). `computePrice` verteilt dann die tatsächliche Ersparnis (Gesamtpreis − Angebot) mit
+`splitCents` so auf die Zeilen, dass ganze Cent herauskommen und die Summe genau „Du sparst“ ist
+(Methode des größten Rests). Das Ergebnis steht in `why.amounts`.
+
+**Ist eure Regel keine Summe** (z. B. eine Tabelle, in der sich die Regler gegenseitig beeinflussen), dann
+gibt es keine ehrliche Aufteilung in Beträge pro Zeile. Dann lasst in `computePrice` das Feld `amounts`
+weg: `why: { age, levels }`. Die Folie zeigt dann nur die Zeilen mit Stufe und Balken, ohne Beträge; die
+Karte „Dein Preis“ bleibt gleich. Ganz ohne `why` zeigt die Folie nur die Karte. Die Texte der Leiste und der Folie stehen in
 `web/src/i18n/de.ts` unter `offer`.
 
 ## Test laufen lassen
@@ -60,7 +77,8 @@ der App muss dafür nicht geändert werden. Die Texte der Leiste und der Folie s
     npm test
 
 Der Test steht in `web/src/offer/formula.test.ts`. Er prüft die fünf Zahlen des Screenshots, die Enden
-der Regler, die Alters-Regel (kein Alter, 18, 35, außerhalb) und die Schreibweise der Beträge. Wenn ihr
+der Regler, die Alters-Regel (kein Alter, 18, 35, außerhalb), die Schreibweise der Beträge und dass die
+Beträge pro Zeile für viele Eingaben genau „Du sparst“ ergeben. Wenn ihr
 die Formel ändert, tragt dort die Zahlen ein, die eure Seite für dieselben Eingaben zeigt – am besten
 mehrere Beispiele von eurer echten Seite, nicht nur alle Regler auf 5. Danach `npm run build` im Ordner
 `web`.
@@ -69,7 +87,10 @@ mehrere Beispiele von eurer echten Seite, nicht nur alle Regler auf 5. Danach `n
 
 Der Server rechnet nicht. Er prüft nur, dass die Zahlen in sinnvollen Grenzen liegen, speichert den
 letzten Preis für den laufenden Call und schickt ihn an alle (auch an Gäste, die später kommen oder neu
-laden). Die Grenzen stehen in `crates/proto/src/msg.rs`, Funktion `Price::valid`: Angebot höchstens
-Gesamtpreis, Gesamtpreis höchstens 100.000 € (`10_000_000` Cent), Monatsraten höchstens 1.000.000 €,
-1–120 Raten, Zinssatz höchstens 100 %. Liegen eure echten Preise außerhalb, dort anpassen (und in
+laden). Die Grenzen stehen in `crates/proto/src/msg.rs`, Funktionen `Price::valid` und `PriceWhy::valid`:
+Angebot höchstens Gesamtpreis, Gesamtpreis höchstens 100.000 € (`10_000_000` Cent), Monatsraten höchstens
+1.000.000 €, 1–120 Raten, Zinssatz höchstens 100 %. Für die Erklärung: Alter leer oder 18–35, jede Stufe
+1–10, jeder Betrag und die Summe der Beträge höchstens der Gesamtpreis, kein Alters-Betrag ohne Alter.
+Dass die Beträge genau „Du sparst“ ergeben, prüft der Server nicht (das ist Sache der Formel und ihres
+Tests), damit eine echte Regel mit anderer Rundung nicht abgelehnt wird. Liegen eure echten Preise außerhalb, dort anpassen (und in
 `docs/PROTOCOL.md`, Abschnitt „Offer price“).
