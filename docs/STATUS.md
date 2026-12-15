@@ -148,6 +148,16 @@ without). Checked without regression on this build: scenario 7 and 7b pass, scen
 half the runs; the remaining delay is the trigger (the estimate starts rising only 1.3–2.9 s after the
 release). Verify: `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node --experimental-strip-types --test --test-name-pattern "scenario 10" quality.test.cjs`
 
+Scenario 10, last bounded attempt (2026-12-15), 5 runs per variant, neither kept: (a) allocating at once
+when the estimate rises after a loss episode (instead of at the next 500 ms tick): full layer after 4.2,
+4.7, 4.8, 7.9 s, one run failed `video paused at 80 kbit/s (1.0 fps)` - the estimate itself starts rising
+only 1-2 s after the release, so reacting faster to it gains little; (b) restarting the estimator once no
+loss was reported for 1 s, without waiting for a rise: 4.1-6.1 s (4 of 5 within 5 s), but false restarts
+during the 80 kbit/s cap raised audio concealment there to 2.5-4.2 % (otherwise 0-1 %). Final code (711058b
+plus docs), 10 runs, full layer after the release: 4.66, 6.59, 5.62, 4.47, 6.55, 7.19, 4.66, 4.54, 5.60,
+4.98 s; 5 of 10 within 5 s, and every failure was `previous layer back within 5 s of the release`. The
+assertion stays in place and fails honestly. Stopped here as agreed.
+
 Scenario 9 (random loss) **fixed** on 2026-12-14. Root cause, from a per-frame trace at the SFU
 (`wtg_sfu::audio=trace`) and the receiver's `getStats` under 10 % uplink loss: `str0m` held every frame
 behind an unrepairable loss for up to 15 packets (300 ms; 74 of 978 frames held 60–300 ms), then released
