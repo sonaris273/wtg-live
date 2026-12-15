@@ -141,9 +141,9 @@ video step need (start rate held 1 s), and restarted again from each 1.3x gain w
 Results, `s10loop` (scenario 10 alone, 5 s assertion): before 11.8 / 14.2 s and 7.9 / 8.3 s (resumed / full);
 last variant 5.0, 6.2, 4.1, 3.7 s to the full layer (2 of 4 within 5 s; a fifth run was cut off by a machine
 restart). The padding also fixed the 300 kbit/s phase, which before failed intermittently with
-`video continues at 300 kbit/s` (0.8–1.7 fps; now 10–12 fps in 10 of 11 runs), and the call-start flake
-`video from <pid> stalled` (estimate collapsing to ~100 kbit/s at start; 0 of the last 15 runs, 3 of 14
-before). Checked without regression on this build: scenario 7 and 7b pass, scenario 9 passes (uplink 1.29 %
+`video continues at 300 kbit/s` (0.8–1.7 fps; with padding 4.8–12 fps, no failure in 14 runs), and the call-start flake
+`video from <pid> stalled` (estimate collapsing to ~100 kbit/s at start; 0 of 14 runs with padding, 5 of 24
+without). Checked without regression on this build: scenario 7 and 7b pass, scenario 9 passes (uplink 1.29 %
 / 3.14 %, downlink 0 % / 1.04 % concealment at 10 / 20 % loss). **Open:** the 5 s target is met in about
 half the runs; the remaining delay is the trigger (the estimate starts rising only 1.3–2.9 s after the
 release). Verify: `cd e2e && NODE_PATH=/usr/local/lib/node_modules_global node --experimental-strip-types --test --test-name-pattern "scenario 10" quality.test.cjs`
