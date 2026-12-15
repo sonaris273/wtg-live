@@ -12,6 +12,11 @@ Quick start (development):
     cd web && npm install && npm run build && cd ..
     cargo run -p wtg-server            # http://localhost:8080
 
+Try it on your own machine (Mac or Linux; installs what is missing after asking, builds, starts on
+http://localhost:8080 with the presenter code `wtg-test`):
+
+    ./lokal-starten.sh
+
 Production: `deploy/` (Docker Compose with Caddy, optional coturn); see `docs/OPERATIONS.md`.
 
 Checks:
