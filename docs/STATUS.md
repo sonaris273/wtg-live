@@ -830,5 +830,12 @@ Done and verified (Chromium, test camera):
   coupling changes: 22/22. `npm test` 5/5. JS before the call 77.8 kB gz.
 - Looked at: stills every 0.5 s and a 30 fps render (1920x1080, frames seeked on the timeline).
 
-Not verified: Safari and phones (frame rate with the canvas and the mask); the owner's opinion of this
-version; the full e2e suite was not repeated after this change.
+The owner accepted this version (2026-12-16, "Sticker passen").
+
+Full checks on the final state (2026-12-16): fmt and clippy clean, `cargo test --workspace` 145 passed, web
+build within budgets (JS before the call 79.5 kB gz), `npm test` 5/5, full e2e 52/53. The one failure:
+"synced slide video (spec 13, M5)", "slide video in sync within 100 ms (42, 42, 43, 43, 43, 43, 64, 121)":
+one of eight samples over the bound under full-suite load; run alone it passed 3/3. The animation does not
+touch that path (slides 11 and 12).
+
+Not verified: Safari and phones (frame rate with the canvas, the mask and the stickers' drop-shadow outline).

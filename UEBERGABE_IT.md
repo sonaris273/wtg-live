@@ -78,21 +78,18 @@ In der Entwicklungsumgebung gab es kein Docker. Rechnet beim ersten Aufsetzen mi
 
 ## Prüfstand dieses Pakets
 
-Am 15.12.2026 gelaufen, auf dem Stand vor der Animation zur Preisfolie (Entwicklungsumgebung: Linux, Chromium,
-Testkamera):
+Am 16.12.2026 auf genau diesem Stand gelaufen (Entwicklungsumgebung: Linux, Chromium, Testkamera):
 
 | Prüfung | Ergebnis |
 |---|---|
 | `cargo fmt --all --check` | sauber |
 | `cargo clippy --workspace --all-targets -- -D warnings` | sauber |
 | `cargo test --workspace` | 145 bestanden, 0 fehlgeschlagen |
-| `cd web && npm run build` | gebaut, Größen im Rahmen |
+| `cd web && npm run build` | gebaut, Größen im Rahmen (JS vor dem Call 79,5 kB gz) |
 | `cd web && npm test` (Preisformel) | 5 von 5 |
-| `cd e2e && npm test` (Browser-Tests, komplett) | 47 von 47 |
+| `cd e2e && npm test` (Browser-Tests, komplett) | 52 von 53 |
 
-Am 16.12.2026 kam die Animation vor der Preisfolie dazu. Danach gelaufen: ihre 4 neuen Tests und die
-betroffenen Gruppen (zusammen 21 von 21), `npm test` 5 von 5. Der komplette Browser-Lauf wurde danach nicht
-wiederholt.
-
-Zwei der Browser-Tests messen Zeiten (Verzögerung des Rauschfilters, 1080p) und sind auf einer ausgelasteten
-Maschine schon einmal durchgefallen; einzeln wiederholt liefen sie durch. Details in `docs/STATUS.md`.
+Der eine Fehlschlag im kompletten Lauf: „synced slide video“ misst, ob das Folienvideo beim Kunden höchstens
+100 ms neben dem des Präsentators läuft. Einer von acht Messwerten lag bei 121 ms. Einzeln wiederholt lief
+der Test dreimal hintereinander durch. Solche Zeit-Tests (auch Rauschfilter-Verzögerung und 1080p) fallen
+auf einer ausgelasteten Maschine gelegentlich durch; Details in `docs/STATUS.md`.
