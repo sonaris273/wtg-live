@@ -2,15 +2,24 @@
 // timeline like the logo transition, so it is sharp on every screen, runs on the customer's screen at the
 // same time and can be seeked frame by frame in tests.
 //
-// One coast, twice. First in a storm ("Ohne Guide"): rain, dark clouds, what can go wrong drops in and the
-// weeks tick the counter down to −3.000 €, money falling off it like embers. Then the brand's sun rises on
-// the horizon and a wave of light rolls out from it: where it passes, the storm becomes the sunset of
-// Face to Face, every line flips to its counterpart and the counter rolls through zero to +3.000 €.
+// One coast, twice. First in a storm ("Ohne Guide"): rain, dark clouds, what can go wrong drops in line by
+// line and the weeks tick the counter down to −3.000 €, money falling off it like embers. Then the brand's
+// sun rises on the horizon and a wave of light rolls out from it: where it passes, the storm becomes the
+// sunset of Face to Face and the counter rolls through zero to +3.000 €; then the lines flip to their
+// counterparts one by one, top to bottom.
 //
-//   0.0 – 2.45  the storm
-//   2.45 – 4.3  sunrise, the wave of light
-//   4.5 – 6.0   everything gathers in the sun, a burst of sparks: "Spar mit uns!"
-//   6.0 – 7.0   the sun opens onto the price slide, its card and rows come in, the monthly price last
+// The pace is for reading along, one thing at a time, and nothing lies on top of anything else (the owner
+// found a 7 s version far too fast and asked for about 17 s without overlaps):
+//    0.0 –  1.2  the storm comes over the slide
+//    1.2 –  4.9  what can go wrong: a line every 0.8 s
+//    5.1 –  8.0  then the weeks: one every 0.5 s, the counter falls to −3.000 €
+//    8.1 –  8.6  one sheet of lightning, it stands
+//    8.6 – 11.2  sunrise, the wave of light; the counter turns (about 9.4 – 10.2)
+//   10.6 – 12.6  then the lines flip one by one, top to bottom; they stand until 13.2
+//   13.2 – 15.5  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
+//   15.5 – 17.0  the sun opens onto the price slide, its card and rows come in, the monthly price last
+// The sun has the middle to itself (the counter is left of it, the lines right of it); texts that share a
+// place change one after the other, never through each other.
 //
 // Words and figures are the built-in slides' own (i18n `intro`). Per frame only transforms, opacity, two
 // clip/mask shapes and one canvas change; there are no CSS transitions in here.
@@ -21,9 +30,11 @@ import { run } from './timeline';
 import { $, $$, clamp, E, esc, lerp, mk, seg } from './util';
 
 const T = de.intro;
-export const INTRO_SECONDS = 7;
+export const INTRO_SECONDS = 17;
 const WEEKS = 6, STEP = 500, GAIN = [-500, 700, 700, 700, 700, 700];
-const WAVE0 = 2.45, WAVE1 = 4.3, RMAX = 68, BURST = 5.02;
+/** When things happen (seconds): lines drop, weeks tick, lightning, the wave, lines flip, leaving, burst, opening. */
+const I0 = 1.2, ID = .8, W0 = 5.1, WD = .5, FLASH = 8.1, WAVE0 = 8.6, WAVE1 = 11.2, F0 = 10.6, FD = .36, LEAVE = 13.2, BURST = 13.7, OPEN = 15.5;
+const RMAX = 68;
 /** The sun's place: % of the stage width, % of its height (the horizon of Face to Face). */
 const SUN = { x: 50, y: 66 };
 
@@ -99,7 +110,7 @@ const FX = (() => {
   return {
     rain: Array.from({ length: 170 }, (): Rain => ({ x: rnd(), y: rnd(), v: .9 + rnd() * .9, l: .025 + rnd() * .05, a: .1 + rnd() * .22 })),
     embers: Array.from({ length: WEEKS * 13 }, (_, n): Ember => ({
-      k: n % WEEKS, x: 9 + rnd() * 36, y: 30 + rnd() * 8, vx: (rnd() - .5) * 7, vy: 2 + rnd() * 9, r: .16 + rnd() * .3, life: .7 + rnd() * .6,
+      k: n % WEEKS, x: 9 + rnd() * 30, y: 36 + rnd() * 8, vx: (rnd() - .5) * 7, vy: 2 + rnd() * 9, r: .16 + rnd() * .3, life: .7 + rnd() * .6,
       c: pick(['#ff5f52', '#ff7a59', '#ff9a3c', '#ffb37a']),
     })),
     front: Array.from({ length: 150 }, (): Front => ({ a: rnd() * Math.PI * 2, o: -1.6 + rnd() * 4.4, l: .5 + rnd() * 1.7, ph: rnd() * 6.28, c: pick(gold) })),
@@ -147,7 +158,6 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
   const cx = SUN.x * u, cy = SUN.y / 100 * H;
   /** Distance of a point (% of the width, % of the height) from the sun, in % of the width. */
   const dist = (x: number, y: number) => Math.hypot(x - SUN.x, (y - SUN.y) / 100 * H / u);
-  const itemX = 75;
 
   const draw = (t: number, R: number, stormA: number) => {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -163,7 +173,7 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * .2, y + len); ctx.stroke();
       }
       for (const p of FX.embers) {
-        const s = t - (.62 + p.k * .29);
+        const s = t - (W0 + .02 + p.k * WD);
         if (s <= 0 || s >= p.life) continue;
         const x = (p.x + p.vx * s) * u, y = p.y / 100 * H + (p.vy * s + 26 * s * s) * u;
         ctx.globalAlpha = (1 - s / p.life) ** 1.3 * stormA; ctx.fillStyle = p.c;
@@ -182,21 +192,21 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       ctx.beginPath(); ctx.moveTo(cx + c * rr, cy + s * rr); ctx.lineTo(cx + c * (rr + p.l * u), cy + s * (rr + p.l * u)); ctx.stroke();
     }
     // golden motes rising in the evening air, where the light already is
-    const air = seg(t, WAVE0 + .4, WAVE0 + 1.2) * (1 - seg(t, 6.05, 6.5));
+    const air = seg(t, WAVE0 + .6, WAVE0 + 1.8) * (1 - seg(t, OPEN, OPEN + .45));
     if (air > 0) for (const p of FX.motes) {
       const y = ((p.y - t * p.v * 2.2) % 66 + 66) % 66, x = p.x + Math.sin(t * .9 + p.ph) * 1.2;
       if (dist(x, y) > R) continue;
       ctx.globalAlpha = p.a * air * (.6 + .4 * Math.sin(t * 3 + p.ph)); ctx.fillStyle = '#ffe9a8';
       ctx.beginPath(); ctx.arc(x * u, y / 100 * H, p.r * u, 0, 6.2832); ctx.fill();
     }
-    // the burst out of the sun when everything has gathered in it
+    // the burst out of the sun when the lines and the counter have left
     const tb = t - BURST;
     if (tb > 0) for (const p of FX.burst) {
       const s = tb - p.d;
       if (s <= 0 || s >= p.life) continue;
       const pos = (v: number): [number, number] => { const e = (1 - Math.exp(-p.k * v)) / p.k; return [cx + p.vx * e * u, cy + (p.vy * e + 5 * v * v) * u]; };
       const [x1, y1] = pos(Math.max(0, s - .04)), [x2, y2] = pos(s);
-      ctx.globalAlpha = (1 - s / p.life) ** 1.5 * (1 - seg(t, 6.05, 6.4)); ctx.strokeStyle = p.c; ctx.lineWidth = Math.max(1, p.w * u);
+      ctx.globalAlpha = (1 - s / p.life) ** 1.5 * (1 - seg(t, OPEN, OPEN + .35)); ctx.strokeStyle = p.c; ctx.lineWidth = Math.max(1, p.w * u);
       ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -204,16 +214,16 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
 
   const render = (t: number) => {
     // 0 · the storm comes over the slide; the price slide waits underneath once it has closed
-    const stormIn = E.outC(seg(t, 0, .5));
+    const stormIn = E.outC(seg(t, 0, .7));
     storm.style.opacity = op(stormIn);
-    b.classList.toggle('anim', t >= .62);
+    b.classList.toggle('anim', t >= .85);
     const R = RMAX * sine(seg(t, WAVE0, WAVE1));
     // the camera pushes in during the storm and breathes out with the sunrise
-    const zoom = lerp(1, 1.06, seg(t, 0, WAVE0)) - .06 * E.outC(seg(t, WAVE0, WAVE0 + 1.3));
+    const zoom = lerp(1, 1.06, seg(t, 0, WAVE0)) - .06 * E.outC(seg(t, WAVE0, WAVE0 + 2.2));
     scenes.forEach(s => { s.style.transform = `scale(${zoom.toFixed(4)})`; });
-    clouds.forEach((c, i) => { c.style.transform = `translate(${px((i % 2 ? -1 : 1) * (1.6 + i * .7) * t * u)},${px(Math.sin(t * .6 + i * 2) * .5 * u)})`; });
+    clouds.forEach((c, i) => { c.style.transform = `translate(${px((i % 2 ? -1 : 1) * (.8 + i * .35) * t * u)},${px(Math.sin(t * .6 + i * 2) * .5 * u)})`; });
     // one sheet of lightning when the count has hit the bottom
-    flash.style.opacity = op(t >= 2.2 ? .55 * Math.exp(-(t - 2.2) * 15) : t >= 2.1 ? .22 * Math.exp(-(t - 2.1) * 30) : 0);
+    flash.style.opacity = op(t >= FLASH ? .55 * Math.exp(-(t - FLASH) * 11) : t >= FLASH - .12 ? .22 * Math.exp(-(t - FLASH + .12) * 30) : 0);
     sky.style.clipPath = `circle(${px(R * u)} at ${px(cx)} ${px(cy)})`;
     sky.style.visibility = R > 0 ? 'visible' : 'hidden';
     front.style.width = front.style.height = px(2 * R * u);
@@ -223,47 +233,49 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
 
     // the sunset itself
     {
-      const rise = E.outC(seg(t, WAVE0, WAVE0 + 1.15)), pop = Math.sin(seg(t, BURST - .1, BURST + .5) * Math.PI);
-      sun.style.transform = `translate(-50%,${px((1 - rise) * 8.4 * u)}) scale(${(1 + .14 * pop).toFixed(4)})`;
-      halo.style.transform = `translate(-50%,-50%) scale(${(lerp(.35, 1, E.outC(seg(t, WAVE0, WAVE0 + 1.6))) * (1 + .25 * pop)).toFixed(4)})`;
-      halo.style.opacity = op(.85 * seg(t, WAVE0, WAVE0 + .5) + .15 * pop);
-      rays.style.transform = `translate(-50%,-50%) rotate(${(t * 7).toFixed(2)}deg) scale(${lerp(.6, 1.08, E.outC(seg(t, WAVE0 + .2, 6))).toFixed(4)})`;
-      rays.style.opacity = op(.32 * seg(t, WAVE0 + .3, WAVE0 + 1.2) + .3 * seg(t, BURST - .2, BURST + .4));
-      refl.style.opacity = op(seg(t, WAVE0 + .7, WAVE0 + 1.5) * .9);
-      refl.style.transform = `translateX(-50%) scaleX(${lerp(.4, 1, E.outC(seg(t, WAVE0 + .7, WAVE0 + 1.8))).toFixed(4)})`;
-      isle.style.transform = `translateX(${px((1 - E.outC(seg(t, WAVE0 + .5, WAVE0 + 2))) * 5 * u)})`;
+      const rise = E.outC(seg(t, WAVE0, WAVE0 + 1.9)), pop = Math.sin(seg(t, BURST - .1, BURST + .5) * Math.PI);
+      sun.style.transform = `translate(-50%,${px((1 - rise) * 7.4 * u)}) scale(${(1 + .14 * pop).toFixed(4)})`;
+      halo.style.transform = `translate(-50%,-50%) scale(${(lerp(.35, 1, E.outC(seg(t, WAVE0, WAVE0 + 2.6))) * (1 + .25 * pop)).toFixed(4)})`;
+      halo.style.opacity = op(.85 * seg(t, WAVE0, WAVE0 + .8) + .15 * pop);
+      rays.style.transform = `translate(-50%,-50%) rotate(${(t * 7).toFixed(2)}deg) scale(${lerp(.6, 1.08, E.outC(seg(t, WAVE0 + .3, OPEN))).toFixed(4)})`;
+      rays.style.opacity = op(.32 * seg(t, WAVE0 + .5, WAVE0 + 2) + .3 * seg(t, BURST - .2, BURST + .4));
+      refl.style.opacity = op(seg(t, WAVE0 + 1.2, WAVE0 + 2.4) * .9);
+      refl.style.transform = `translateX(-50%) scaleX(${lerp(.4, 1, E.outC(seg(t, WAVE0 + 1.2, WAVE0 + 3))).toFixed(4)})`;
+      // the island comes when the lines on that side have gone
+      isle.style.transform = `translateX(${px((1 - E.outC(seg(t, LEAVE + .6, LEAVE + 1.9))) * 6 * u)})`;
+      isle.style.opacity = op(seg(t, LEAVE + .6, LEAVE + 1.2));
       birds.forEach((bd, i) => {
-        const s = t - (WAVE0 + .5 + i * .55), x = -9 + s * (9.5 - i * 1.4), y = 9 + i * 5.2 + Math.sin(s * 1.3 + i) * 1.1;
-        bd.style.transform = `translate(${px(x * u)},${px(y * u)}) scaleY(${(1 - .5 * Math.abs(Math.sin(s * 5.2 + i))).toFixed(3)})`;
+        // low over the sea on the left, below the headline
+        const s = t - (LEAVE + .5 + i * .45), x = -6 + s * (7.4 - i * 1.1), y = 28.5 + i * 2.1 + Math.sin(s * 1.1 + i) * .6;
+        bd.style.transform = `translate(${px(x * u)},${px(y * u)}) scaleY(${(1 - .5 * Math.abs(Math.sin(s * 4.4 + i))).toFixed(3)})`;
         bd.style.opacity = op(s * 3);
       });
     }
 
-    // gathering in the sun (phase 3) applies to everything in the layout
-    const gather = (delay: number, x: number, y: number) => {
-      const g = E.ioC(seg(t, 4.5 + delay, 5.02 + delay));
-      return { g, tr: `translate(${px((SUN.x - x) * u * g)},${px((SUN.y - y) / 100 * H * g)}) scale(${lerp(1, .1, g).toFixed(4)})` };
+    // 3 · the lines and the counter leave (each fades and lifts a little; nothing moves across anything else)
+    const leave = (delay: number) => {
+      const g = E.ioC(seg(t, LEAVE + delay, LEAVE + .38 + delay));
+      return { g, tr: `translateY(${px(-1.4 * u * g)}) scale(${lerp(1, .97, g).toFixed(4)})` };
     };
 
-    // 1 · badges
+    // 1 · the title in the middle at the top: "Ohne Guide", then, when the light is there, "Mit Work & Travel Guide"
     {
-      const inB = E.outBack(seg(t, .22, .6), 1.4), passed = clamp((R - dist(13, 10)) / 6 + .5);
-      const g = gather(0, 13, 10);
-      badgeBad.style.opacity = op(seg(t, .22, .45) * (1 - passed) * (1 - g.g));
-      badgeBad.style.transform = `translateY(${px((1 - inB) * -2 * u)})`;
-      const pg = clamp((R - dist(84, 10)) / 7 + .5), g2 = gather(.04, 84, 10);
-      badgeGood.style.opacity = op(pg * 2 * (1 - g2.g));
-      badgeGood.style.transform = `${g2.tr} scale(${lerp(.6, 1, E.outBack(pg, 1.8)).toFixed(4)})`;
+      const inB = E.outBack(seg(t, .8, 1.3), 1.4), passed = clamp((R - dist(50, 12.6)) / 9 + .5);
+      const g = leave(0), turned = seg(passed, .55, 1);
+      badgeBad.style.opacity = op(seg(t, .8, 1.1) * (1 - seg(passed, 0, .45)));
+      badgeBad.style.transform = `translate(-50%,${px((1 - inB) * -2 * u)}) scale(${lerp(1, .92, seg(passed, 0, .45)).toFixed(4)})`;
+      badgeGood.style.opacity = op(turned * 1.5 * (1 - g.g));
+      badgeGood.style.transform = `translateX(-50%) ${g.tr} scale(${lerp(.75, 1, E.outBack(turned, 1.8)).toFixed(4)})`;
     }
 
     // 1 · the weeks tick the counter down; 2 · the wave rolls it up through zero
-    const roll = E.ioC(clamp((R - dist(49, 32)) / (dist(8, 32) - dist(49, 32))));
+    const roll = E.ioC(clamp((R - dist(41, 37.3)) / (dist(8, 37.3) - dist(41, 37.3))));
     let landed = 0;
     weeks.forEach((w, k) => {
-      const t0 = .6 + k * .29, p = seg(t, t0, t0 + .26);
-      landed += E.outC(seg(t, t0 + .05, t0 + .24));
-      const x = 8.6 + k * 5.9, flip = clamp((R - dist(x, 57)) / 4 + .5);
-      const g = gather(.02 * k, x, 57);
+      const t0 = W0 + k * WD, p = seg(t, t0, t0 + .32);
+      landed += E.outC(seg(t, t0 + .05, t0 + .3));
+      const x = 8.6 + k * 5.9, flip = clamp((R - dist(x, 59)) / 4 + .5);
+      const g = leave(.02 * k);
       const good = flip > .5, v = good ? (GAIN[k] as number) : -STEP;
       const txt = money(v);
       const bEl = w.lastElementChild as HTMLElement;
@@ -279,53 +291,53 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       if (num.textContent !== txt) num.textContent = txt;
       numWrap.classList.toggle('up', roll > .5);
       // a jolt each time a week lands, a swell as it turns
-      const k = Math.min(WEEKS - 1, Math.max(0, Math.floor((t - .6) / .29)));
-      const since = t - (.6 + k * .29), jolt = t >= .6 && t < WAVE0 ? Math.exp(-since * 14) * Math.sin(since * 60) : 0;
-      const swell = 1 + .1 * Math.sin(seg(roll, .35, 1) * Math.PI);
-      const g = gather(.06, 27, 32);
-      numWrap.style.transform = `${g.tr} translate(${px(jolt * .4 * u)},${px(Math.abs(jolt) * .3 * u)}) scale(${swell.toFixed(4)})`;
-      numWrap.style.opacity = op(seg(t, .4, .7) * (1 - g.g));
-      const g2 = gather(.1, 27, 45);
+      const k = Math.min(WEEKS - 1, Math.max(0, Math.floor((t - W0) / WD)));
+      const since = t - (W0 + k * WD), jolt = t >= W0 && t < WAVE0 ? Math.exp(-since * 12) * Math.sin(since * 50) : 0;
+      const g = leave(.06);
+      numWrap.style.transform = `${g.tr} translate(${px(jolt * .4 * u)},${px(Math.abs(jolt) * .3 * u)})`;
+      numWrap.style.opacity = op(seg(t, .8, 1.2) * (1 - g.g));
+      const g2 = leave(.1);
       for (const e2 of pairs) {
         const isGood = e2.classList.contains('good');
-        const d = e2.closest('.in-cap') ? dist(22, 46) : dist(20, 18);
-        const passed = clamp((R - d) / 6 + .5);
-        e2.style.opacity = op(seg(t, .45, .8) * (isGood ? passed : 1 - passed) * (1 - g2.g));
+        const d = e2.closest('.in-cap') ? dist(22, 49.4) : dist(20, 25.6);
+        const passed = clamp((R - d) / 8 + .5);
+        // one after the other: the old text is gone before the new one comes
+        e2.style.opacity = op(seg(t, .8, 1.2) * (isGood ? seg(passed, .55, 1) : 1 - seg(passed, 0, .45)) * (1 - g2.g));
         e2.style.transform = g2.tr;
       }
     }
 
-    // 1 · what goes wrong drops in; 2 · each line flips as the wave reaches it
+    // 1 · what goes wrong drops in, a line at a time; 2 · once the light is there the lines flip one by one, top to bottom
     items.forEach((li, i) => {
-      const t0 = .48 + i * .36, p = seg(t, t0, t0 + .42);
-      const y = 23.1 + i * 14.76; // % of the stage height
-      const drop = E.outBack(p, 1.9), tilt = (1 - E.outC(p)) * (i % 2 ? 5 : -6);
-      const flip = E.ioC(clamp((R - dist(itemX, y)) / 9 + .5));
-      const g = gather(.03 * i, itemX, y);
+      const t0 = I0 + i * ID, p = seg(t, t0, t0 + .5);
+      // each line comes in from the right, in its own row (never across the line above)
+      const drop = E.outBack(p, 1.6);
+      const flip = E.ioC(seg(t, F0 + i * FD, F0 + i * FD + .55));
+      const g = leave(.03 * i);
       li.style.opacity = op(p * 2.5 * (1 - g.g));
-      li.style.transform = `${g.tr} translateY(${px((1 - drop) * -7 * u)}) rotate(${tilt.toFixed(2)}deg)`;
+      li.style.transform = `${g.tr} translateX(${px((1 - drop) * 7 * u)})`;
       const [bad, good] = [li.firstElementChild as HTMLElement, li.lastElementChild as HTMLElement];
       bad.style.transform = `perspective(${px(60 * u)}) rotateX(${(-Math.min(flip, .5) * 180).toFixed(2)}deg)`;
       bad.style.visibility = flip < .5 ? 'visible' : 'hidden';
       good.style.transform = `perspective(${px(60 * u)}) rotateX(${((1 - Math.max(flip, .5)) * 180).toFixed(2)}deg) scale(${(1 + .07 * Math.sin(seg(flip, .5, 1) * Math.PI)).toFixed(4)})`;
       good.style.visibility = flip >= .5 ? 'visible' : 'hidden';
     });
-    // the picture shudders a little while things land in the storm
+    // the picture shudders a little as each line lands in the storm
     {
-      const k = Math.floor((t - .48) / .36), since = t - (.48 + k * .36 + .3);
-      const sh = t > .78 && t < WAVE0 && since > 0 ? Math.exp(-since * 16) * Math.sin(since * 70) * .22 * u : 0;
+      const k = Math.min(T.pairs.length - 1, Math.floor((t - I0) / ID)), since = t - (I0 + k * ID + .36);
+      const sh = t > I0 && t < WAVE0 && since > 0 ? Math.exp(-since * 14) * Math.sin(since * 60) * .22 * u : 0;
       lay.style.transform = `translate(${px(sh)},${px(-sh * .6)})`;
     }
 
     // 3 · "Spar mit uns!"
     {
-      const out = E.inQd(seg(t, 6.05, 6.6));
-      say.style.transform = `translate(-50%,-50%) scale(${(lerp(1, 1.04, seg(t, 5.1, 6.05)) * lerp(1, 1.5, out)).toFixed(4)})`;
-      say.style.opacity = op(1 - seg(t, 6.05, 6.45));
+      const out = E.inQd(seg(t, OPEN, OPEN + .6));
+      say.style.transform = `translate(-50%,-50%) scale(${(lerp(1, 1.05, seg(t, BURST + .1, OPEN)) * lerp(1, 1.12, out)).toFixed(4)})`;
+      say.style.opacity = op(1 - seg(t, OPEN, OPEN + .45));
       say.style.visibility = t >= BURST - .1 ? 'visible' : 'hidden';
       sayLetters.forEach((l, i) => {
         const sec = l.parentElement?.classList.contains('b');
-        const t0 = (sec ? BURST + .16 : BURST) + (i % 9) * .03, p = seg(t, t0, t0 + .5), e = E.outBack(p, 1.6);
+        const t0 = (sec ? BURST + .28 : BURST) + (i % 9) * .04, p = seg(t, t0, t0 + .6), e = E.outBack(p, 1.6);
         l.style.transform = `translateY(${px((1 - E.outX(p)) * 5 * u)}) scale(${lerp(.6, 1, e).toFixed(4)})`;
         l.style.opacity = op(p * 3);
       });
@@ -333,12 +345,12 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
 
     // 4 · the sun opens onto the price slide
     {
-      const o = E.ioC(seg(t, 6.05, 6.8));
+      const o = E.ioC(seg(t, OPEN, OPEN + .9));
       const RR = o * Math.hypot(W, H) * .78;
       const st = r.style as MaskStyle;
       const mask = o > 0 ? `radial-gradient(circle at ${px(cx)} ${px(cy)},transparent ${px(Math.max(0, RR - 1))},#000 ${px(RR + 1)})` : '';
       st.webkitMaskImage = mask; st.maskImage = mask;
-      ring.style.opacity = op(Math.sin(seg(t, 6.05, 6.8) * Math.PI) ** .7);
+      ring.style.opacity = op(Math.sin(seg(t, OPEN, OPEN + .9) * Math.PI) ** .7);
       ring.style.width = ring.style.height = px(2 * RR);
       ring.style.transform = `translate(${px(cx - RR)},${px(cy - RR)})`;
       const part = (e2: HTMLElement | null, t0: number, d: number, dy: number) => {
@@ -347,16 +359,16 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
         e2.style.opacity = op(seg(t, t0, t0 + d * .6));
         e2.style.transform = `translateY(${px((1 - p) * dy * u)})`;
       };
-      part(left, 6.15, .45, 1.6);
-      part(card, 6.22, .5, 2.4);
-      part(foot, 6.5, .4, 1);
+      part(left, OPEN + .2, .5, 1.6);
+      part(card, OPEN + .3, .55, 2.4);
+      part(foot, OPEN + .7, .45, 1);
       rows.forEach((row, k) => {
-        const t0 = 6.36 + k * .085, p = E.outBack(seg(t, t0, t0 + .34), 1.5);
-        row.style.opacity = op(seg(t, t0, t0 + .16));
+        const t0 = OPEN + .5 + k * .1, p = E.outBack(seg(t, t0, t0 + .38), 1.5);
+        row.style.opacity = op(seg(t, t0, t0 + .18));
         row.style.transform = `translateX(${px((1 - p) * -2.2 * u)})`;
       });
       if (big) {
-        const p = seg(t, 6.62, 7);
+        const p = seg(t, OPEN + 1, INTRO_SECONDS);
         big.style.transformOrigin = '0 80%';
         big.style.transform = `scale(${lerp(.82, 1, E.outBack(p, 2.4)).toFixed(4)})`;
         big.style.opacity = op(p * 2.5);

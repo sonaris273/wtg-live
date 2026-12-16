@@ -600,7 +600,7 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
 /* The same coast in the brand's sunset, shown through the growing circle of light. */
 .in-sky{visibility:hidden;overflow:hidden}
 .in-sky .in-scene{background:linear-gradient(180deg,#120a26 0%,#24113f 18%,#4a1d5e 34%,#8d3367 48%,#d4566a 58%,#f6815d 63%,#ffb067 66%)}
-.in-isle{position:absolute;right:0;bottom:34%;width:40cqw;height:16cqw}
+.in-isle{position:absolute;right:0;bottom:34%;width:20cqw;height:11cqw;opacity:0}
 .in-isle svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;stroke:none!important}
 #intro .in-bird{position:absolute;left:0;top:0;width:4.4cqw;height:auto;overflow:visible;stroke:none;opacity:0}
 #intro .in-bird:nth-of-type(2){width:3.4cqw}
@@ -608,25 +608,27 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
 .in-front{position:absolute;left:0;top:0;border-radius:50%;opacity:0;
   box-shadow:0 0 0 .22cqw rgba(255,244,200,.95),0 0 2.6cqw .9cqw rgba(255,196,110,.7),0 0 9cqw 3cqw rgba(255,150,90,.28),inset 0 0 5cqw 1cqw rgba(255,220,150,.35)}
 
-.in-badge{position:absolute;top:4.2cqw;display:flex;align-items:center;gap:.9cqw;height:3.8cqw;padding:0 1.7cqw 0 .8cqw;border-radius:9cqw;
-  font-weight:800;font-size:1.7cqw;letter-spacing:-.01em;white-space:nowrap;opacity:0}
-.in-badge span{display:block;width:2.3cqw;height:2.3cqw;padding:.5cqw;border-radius:50%;box-sizing:border-box}
-.in-badge.bad{left:6cqw;color:#ecebf1;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.24)}
-.in-badge.bad span{background:rgba(255,255,255,.16)}
-.in-badge.good{right:5cqw;color:#1d1035;background:linear-gradient(90deg,#ff8a5c,#ffc93c);box-shadow:0 .8cqw 2.2cqw rgba(255,140,60,.35)}
+/* The title of the scene, large and in the middle at the top with room below: "Ohne Guide", which becomes
+   "Mit Work & Travel Guide" when the light reaches it (one after the other, in the same place). */
+.in-badge{position:absolute;left:50%;top:4.4cqw;display:flex;align-items:center;gap:1.2cqw;height:5.4cqw;padding:0 2.8cqw 0 1.3cqw;border-radius:9cqw;
+  box-sizing:border-box;font-weight:800;font-size:2.5cqw;letter-spacing:-.02em;white-space:nowrap;opacity:0}
+.in-badge span{display:block;flex:none;width:3.1cqw;height:3.1cqw;padding:.7cqw;border-radius:50%;box-sizing:border-box}
+.in-badge.bad{color:#f1f0f5;background:rgba(18,19,27,.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.26),0 1cqw 2.6cqw rgba(0,0,0,.4)}
+.in-badge.bad span{background:rgba(255,95,82,.22);color:#ff6a5e}
+.in-badge.good{color:#1d1035;background:linear-gradient(90deg,#ff8a5c,#ffc93c);box-shadow:0 1cqw 3cqw rgba(255,140,60,.45),0 0 3cqw rgba(255,210,120,.35)}
 .in-badge.good span{background:#fff;color:#f0614f}
 
-.in-count{position:absolute;left:6cqw;top:9.5cqw;width:47cqw}
+.in-count{position:absolute;left:6cqw;top:12.9cqw;width:35cqw}
 .in-count span.bad,.in-count span.good{position:absolute;left:0;top:0;white-space:nowrap;opacity:0}
 .in-lab{position:relative;height:1.8cqw;font-weight:800;font-size:1.2cqw;letter-spacing:.22em;text-transform:uppercase}
 .in-lab .bad{color:#bdbac8}.in-lab .good{color:#ffd35c}
-.in-num{position:relative;height:11.6cqw;margin-top:1.2cqw!important;font-weight:800;font-size:11.5cqw;line-height:1;letter-spacing:-.045em;color:#ff5f52;
+.in-num{position:relative;height:9.4cqw;margin-top:1.3cqw!important;font-weight:800;font-size:9.2cqw;line-height:1;letter-spacing:-.045em;color:#ff5f52;
   white-space:nowrap;transform-origin:24% 60%;opacity:0;text-shadow:0 0 3.4cqw rgba(255,80,60,.5),0 .5cqw 1.6cqw rgba(0,0,0,.35)}
 .in-num b{position:relative;font-weight:800}
 .in-num.up{color:#5fe89a;text-shadow:0 0 3.4cqw rgba(90,235,150,.5),0 .5cqw 1.6cqw rgba(30,8,50,.4)}
-.in-cap{position:relative;height:2.8cqw;margin-top:1cqw!important;font-weight:600;font-size:2cqw}
+.in-cap{position:relative;height:2.6cqw;margin-top:1.1cqw!important;font-weight:600;font-size:1.8cqw}
 .in-cap .bad{color:#b4b1c0}.in-cap .good{color:#fff4e6}
-.in-weeks{display:flex;align-items:center;gap:.7cqw;margin-top:2cqw}
+.in-weeks{display:flex;align-items:center;gap:.7cqw;margin-top:1.4cqw}
 .in-wk{flex:none;width:5.2cqw;height:5.3cqw;box-sizing:border-box;border-radius:.9cqw;display:flex;flex-direction:column;align-items:center;justify-content:center;
   gap:.15cqw;background:rgba(24,12,36,.6);box-shadow:inset 0 0 0 1px rgba(255,95,82,.6);opacity:0}
 .in-wk small{font-size:.9cqw;font-weight:700;letter-spacing:.06em;color:#c9c6d3}
@@ -635,16 +637,16 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
 .in-wk.up b{color:#5fe89a}
 .in-wk.up small{color:#e9e2f4}
 
-.in-list{position:absolute;left:55cqw;top:9.8cqw;width:40cqw}
-.in-list li{position:relative;height:6.4cqw;margin-bottom:1.9cqw;opacity:0}
+.in-list{position:absolute;left:58.5cqw;top:13.8cqw;width:37.5cqw}
+.in-list li{position:relative;height:6cqw;margin-bottom:1.6cqw;opacity:0}
 .in-face{position:absolute;inset:0;display:flex;align-items:center;gap:1.3cqw;padding:0 1.8cqw 0 1.5cqw;border-radius:1.4cqw;box-sizing:border-box;
   -webkit-backface-visibility:hidden;backface-visibility:hidden}
 .in-face .mk{flex:none;width:3.1cqw;height:3.1cqw;padding:.72cqw;border-radius:50%;box-sizing:border-box}
-.in-face .tx{font-size:2.05cqw;font-weight:700;letter-spacing:-.015em;white-space:nowrap}
+.in-face .tx{font-size:1.9cqw;font-weight:700;letter-spacing:-.015em;white-space:nowrap}
 .in-face.bad{background:rgba(20,21,30,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 1cqw 2.4cqw rgba(0,0,0,.35);color:#d8d6e2}
 .in-face.bad .mk{background:rgba(255,95,82,.2);color:#ff6a5e}
 .in-face.bad .tx{text-decoration:line-through;text-decoration-color:rgba(255,106,94,.9);text-decoration-thickness:.18cqw}
-.in-face.bad em{margin-left:auto;font-style:normal;font-weight:800;font-size:2.05cqw;color:#ff6a5e}
+.in-face.bad em{margin-left:auto;font-style:normal;font-weight:800;font-size:1.9cqw;color:#ff6a5e}
 .in-face.good{background:#fffaf2;box-shadow:0 1.2cqw 3cqw rgba(20,6,40,.4),0 0 2.4cqw rgba(255,200,120,.35),inset 0 0 0 1px rgba(255,190,110,.5);color:#1d1035;visibility:hidden}
 .in-face.good .mk{background:#1f9d57;color:#fff}
 .in-face.good .tx{font-weight:800}
@@ -654,10 +656,10 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
   -webkit-mask-image:radial-gradient(circle,rgba(0,0,0,.9) 8%,rgba(0,0,0,.35) 30%,transparent 60%);mask-image:radial-gradient(circle,rgba(0,0,0,.9) 8%,rgba(0,0,0,.35) 30%,transparent 60%)}
 .in-halo{position:absolute;left:50%;top:66%;width:90cqw;height:90cqw;border-radius:50%;
   background:radial-gradient(circle,rgba(255,228,150,.6) 0,rgba(255,170,110,.3) 14%,rgba(240,110,110,.1) 30%,transparent 48%)}
-.in-sun{position:absolute;left:50%;bottom:34%;width:16cqw;height:8cqw;border-radius:8cqw 8cqw 0 0;transform-origin:50% 100%;
+.in-sun{position:absolute;left:50%;bottom:34%;width:14cqw;height:7cqw;border-radius:7cqw 7cqw 0 0;transform-origin:50% 100%;
   background:radial-gradient(circle at 50% 100%,#fffdf4 0,#fff8dc 52%,#ffe7a6 80%,#ffd27a 100%);box-shadow:0 0 3cqw rgba(255,226,140,.6),0 0 9cqw rgba(255,170,100,.4)}
 .in-sea{position:absolute;inset:66% 0 0 0;background:linear-gradient(180deg,#f2875f 0%,#c9506a 12%,#7a2b66 34%,#3a1650 62%,#170b2c 100%)}
-.in-refl{position:absolute;left:50%;top:67.5%;width:15cqw;height:14cqw;opacity:0;
+.in-refl{position:absolute;left:50%;top:67.5%;width:13cqw;height:13cqw;opacity:0;
   background:repeating-linear-gradient(180deg,#fff7df 0,#fff7df .55cqw,transparent .55cqw,transparent 1.5cqw);
   clip-path:polygon(0 0,100% 0,62% 100%,38% 100%);-webkit-mask-image:linear-gradient(180deg,#000,transparent);mask-image:linear-gradient(180deg,#000,transparent)}
 .in-say{position:absolute;left:50%;top:28%;visibility:hidden;text-align:center;text-shadow:0 .5cqw 2.2cqw rgba(18,6,36,.45);white-space:nowrap;font-weight:800;font-size:12.5cqw;line-height:.92;letter-spacing:-.045em;color:#fff}
@@ -666,6 +668,6 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
 .in-say i.sp{width:.26em}
 .in-ring{position:absolute;left:0;top:0;border-radius:50%;opacity:0;box-shadow:0 0 0 .35cqw rgba(255,238,180,.95),0 0 3.2cqw 1.1cqw rgba(255,170,90,.65)}
 
-/* In a call the video circles step back while it plays. */
+/* In a call the video circles are away while it plays, so nothing lies on the picture. */
 #people{transition:opacity .45s ease}
-body.intro #people,body.intro #me-place{opacity:.16}
+body.intro #people,body.intro #me-place{opacity:0}

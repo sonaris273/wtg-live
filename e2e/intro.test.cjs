@@ -1,5 +1,6 @@
 // The animation into the price slide (deviation 29, web/src/ui/price-intro.ts): it plays on one step forward
-// onto the price slide, tells its story with the slides' own words and figures, ends on the price slide and
+// onto the price slide, tells its story with the slides' own words and figures, one thing at a time and
+// without anything lying on anything else, ends on the price slide and
 // leaves nothing behind; any paging skips it; guests see it at the same time and skip with the presenter;
 // it does not play backwards, on a jump or with reduced motion.
 'use strict';
@@ -58,36 +59,51 @@ test('the animation tells the story with the slides\' figures and ends on the pr
   const { ctx, page, errors } = await open('#folie-15', { manual: true });
   await key(page, 'ArrowRight');
   await waitFor(() => page.evaluate(() => !!window.__wtg.cur), { what: 'animation started' });
-  assert.strictEqual(await page.evaluate(() => window.__wtg.cur.dur), 7, 'about 7 seconds');
+  assert.strictEqual(await page.evaluate(() => window.__wtg.cur.dur), 17, '17 seconds');
   const T = de.intro, bad = T.pairs.map(p => p.bad), good = T.pairs.map(p => p.good);
   const at = async t => { await page.evaluate(t => window.__wtg.seek(t), t); return shows(page); };
-  // the grey: everything that goes wrong has dropped in, six weeks of -500 make -3.000
-  let s = await at(2.4);
+  // first the lines, one at a time (0.8 s apart), while the counter still waits at 0
+  for (let k = 0; k < bad.length; k++) {
+    const x = await at(1.2 + k * 0.8 + 0.6);
+    assert.deepStrictEqual(x.bad, bad.slice(0, k + 1), `line ${k + 1} is in at ${(1.2 + k * 0.8 + 0.6).toFixed(1)} s, the next is not`);
+    assert.strictEqual(x.num, '0 €', 'the weeks have not started while the lines come');
+  }
+  // the storm complete: everything that goes wrong has dropped in, six weeks of -500 make -3.000
+  let s = await at(8.4);
   assert.deepStrictEqual(s.bad, bad); assert.deepStrictEqual(s.good, []);
   assert.strictEqual(s.num, '−3.000 €');
   assert.deepStrictEqual(s.weeks, Array(6).fill('−500 €'));
   // the count goes down week by week
   const down = [];
-  for (const t of [0.5, 0.9, 1.2, 1.5, 1.8, 2.1, 2.4]) down.push((await at(t)).num);
+  for (const t of [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.4]) down.push((await at(t)).num);
   const val = x => Number(x.replace('−', '-').replace('+', '').replace('.', '').replace(' €', ''));
   for (let k = 1; k < down.length; k++) assert.ok(val(down[k]) <= val(down[k - 1]), `counting down: ${down.join(', ')}`);
   // the seam has passed: every line is its counterpart, the count is +3.000, the weeks as on slide 13
-  s = await at(4.4);
+  // the counter turns first (the lines are still what goes wrong), then the lines flip one by one, top to bottom
+  s = await at(10.45);
+  assert.strictEqual(s.num, '+3.000 €'); assert.deepStrictEqual(s.bad, bad, 'the lines wait until the counter has turned');
+  for (let k = 0; k < good.length; k++) {
+    const x = await at(10.6 + k * 0.36 + 0.56);
+    assert.deepStrictEqual(x.good, good.slice(0, k + 1), `line ${k + 1} has flipped`);
+    assert.deepStrictEqual(x.bad, bad.slice(k + 1), 'the ones below it have not');
+  }
+  s = await at(13);
   assert.deepStrictEqual(s.good, good); assert.deepStrictEqual(s.bad, []);
   assert.strictEqual(s.num, '+3.000 €');
   assert.deepStrictEqual(s.weeks, ['−500 €', '+700 €', '+700 €', '+700 €', '+700 €', '+700 €']);
   // through zero on the way
   const mid = [];
-  for (let t = 2.5; t <= 4.4; t += 0.05) mid.push(val((await at(t)).num));
+  for (let t = 8.6; t <= 11.2; t += 0.05) mid.push(val((await at(t)).num));
   assert.ok(mid.some(v => v > -3000 && v < 0) && mid.some(v => v > 0 && v < 3000), `rolls through zero: ${[...new Set(mid)].join(' ')}`);
   for (let k = 1; k < mid.length; k++) assert.ok(mid[k] >= mid[k - 1], 'the count only rises while the seam passes');
   // the call to action
-  s = await at(5.9);
+  s = await at(15.3);
   assert.strictEqual(s.say, T.say1 + T.say2, 'the headline is complete');
+  assert.deepStrictEqual([s.good, s.bad, s.weeks], [[], [], []], 'the lines and the weeks have left before the headline');
   assert.ok(s.sky > 0.99, 'on the sunset');
-  for (const t of [0, 1, 2, 3, 4, 5, 6, 6.5]) { await at(t); await page.screenshot({ path: path.join(OUT, `t${String(t).replace('.', '_')}.png`) }); }
+  for (const t of [0, 2, 4, 6, 8, 9.5, 10.5, 11.5, 13, 14.5, 15.8, 16.5]) { await at(t); await page.screenshot({ path: path.join(OUT, `t${String(t).replace('.', '_')}.png`) }); }
   // the price slide is underneath before the sun opens, and comes in with its rows
-  await at(6.4);
+  await at(15.9);
   assert.strictEqual(await page.evaluate(() => document.querySelector('#stage .slide.anim')?.classList.contains('price')), true);
   await page.evaluate(() => window.__wtg.finish());
   const end = await st(page);
@@ -97,6 +113,49 @@ test('the animation tells the story with the slides\' figures and ends on the pr
   assert.deepStrictEqual(left, [], 'no styles of the entrance are left on the price slide');
   assert.strictEqual(await page.evaluate(() => { const m = getComputedStyle(document.querySelector('#intro')); return m.display; }), 'none');
   assert.strictEqual(await page.evaluate(() => window.__wtgCall.state().busy), false);
+  assert.deepStrictEqual(errors, []);
+  await ctx.close();
+});
+
+test('nothing lies on top of anything else, at any time (every 0.1 s)', { timeout: 180000 }, async () => {
+  const { ctx, page, errors } = await open('#folie-15', { manual: true });
+  await key(page, 'ArrowRight');
+  await waitFor(() => page.evaluate(() => !!window.__wtg.cur), { what: 'animation started' });
+  // Everything that carries meaning: badges, labels, the counter, captions, weeks, lines, the headline, and of
+  // the scenery the sun, the island and the birds. (Rain, sparks and the wave's edge are light, not objects.)
+  const boxes = () => page.evaluate(() => {
+    const root = document.querySelector('#intro');
+    const shown = e => { let o = 1; for (let x = e; x && x !== root; x = x.parentElement) { const s = getComputedStyle(x); if (s.visibility === 'hidden') return 0; o *= Number(s.opacity); } return o; };
+    const sky = document.querySelector('#intro .in-sky');
+    const circle = /circle\(([\d.]+)px/.exec(sky.style.clipPath || '');
+    const lit = circle ? Number(circle[1]) : 0;
+    const st = document.querySelector('#stage').getBoundingClientRect();
+    const out = [];
+    const add = (sel, name) => document.querySelectorAll('#intro ' + sel).forEach((e, i) => {
+      if (shown(e) <= 0.05) return;
+      const r = e.getBoundingClientRect();
+      if (r.width < 1 || r.height < 1) return;
+      out.push({ n: `${name}${i ? i + 1 : ''}`, l: r.left - st.left, t: r.top - st.top, r: r.right - st.left, b: r.bottom - st.top });
+    });
+    add('.in-badge.bad', 'title "Ohne Guide"'); add('.in-badge.good', 'title "Mit Work & Travel Guide"');
+    add('.in-lab span', 'label '); add('.in-num b', 'counter'); add('.in-cap span', 'caption '); add('.in-wk', 'week '); add('.in-list li', 'line ');
+    if (getComputedStyle(document.querySelector('#intro .in-say')).visibility !== 'hidden') add('.in-say span', 'headline ');
+    // scenery only where the light already is (the sunset is clipped to the circle)
+    if (lit > st.width * 0.12) { add('.in-sun', 'sun'); add('.in-isle > svg', 'island'); add('.in-bird', 'bird '); }
+    return out;
+  });
+  const hits = [];
+  for (let t = 0; t <= 15.5 + 1e-9; t += 0.1) {
+    await page.evaluate(t => window.__wtg.seek(t), t);
+    const b = await boxes();
+    for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
+      const x = b[i], y = b[j];
+      const w = Math.min(x.r, y.r) - Math.max(x.l, y.l), h = Math.min(x.b, y.b) - Math.max(x.t, y.t);
+      if (w > 2 && h > 2) hits.push(`${t.toFixed(1)} s: ${x.n} and ${y.n} (${w.toFixed(0)} x ${h.toFixed(0)} px)`);
+    }
+  }
+  assert.deepStrictEqual(hits.slice(0, 12), [], 'overlaps');
+  await page.evaluate(() => window.__wtg.finish());
   assert.deepStrictEqual(errors, []);
   await ctx.close();
 });
@@ -165,11 +224,11 @@ test('in a call the guest sees it at the same time, skips with the presenter, an
     await waitFor(async () => (await st(host.page)).intro && (await st(guest.page)).intro, { timeout: 2000, what: 'both play the animation' });
     const tBoth = Date.now() - t0;
     // the video circles step back while it plays
-    await waitFor(async () => Number(await guest.page.evaluate(() => getComputedStyle(document.querySelector('#people')).opacity)) < 0.3, { timeout: 2000, what: 'the circles are faint during the animation' });
-    await waitFor(async () => { const h = await st(host.page), g = await st(guest.page); return !h.intro && !g.intro && h.i === PRICE && g.i === PRICE; }, { timeout: 10000, what: 'both on the price slide after it' });
+    await waitFor(async () => Number(await guest.page.evaluate(() => getComputedStyle(document.querySelector('#people')).opacity)) < 0.05, { timeout: 2000, what: 'the video circles are away during the animation' });
+    await waitFor(async () => { const h = await st(host.page), g = await st(guest.page); return !h.intro && !g.intro && h.i === PRICE && g.i === PRICE; }, { timeout: 21000, what: 'both on the price slide after it' });
     const total = Date.now() - t0;
     console.log(`  both play it ${tBoth} ms after the key press; both on the price slide after ${total} ms`);
-    assert.ok(total >= 6500 && total <= 9000, `about 7 s (${total} ms)`);
+    assert.ok(total >= 16500 && total <= 19500, `about 17 s (${total} ms)`);
     // skipped by the presenter
     await key(host.page, 'ArrowLeft');
     await waitFor(async () => { const s = await C.inSync(host, [guest]); return s.i === PRICE - 1; }, { what: 'both back on slide 15' });

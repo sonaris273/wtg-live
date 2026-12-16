@@ -782,23 +782,33 @@ Screenshots (looked at): `/tmp/claude-0/s/088984215908/scratchpad/video-spot/`:
 
 ## Animation into the price slide (deviation 29, 2026-12-16)
 
-Owner: an animation before the price slide, about 7 s, "very artistic": what can go wrong without a guide
-(the grey of the slides before) against calm, saving and earning with WTG, ending in "Spar mit uns!". A first
-version (cards on a grey and a cream half, a straight seam) was "not artistic enough" for him; the second is
-one scene: the coast in a storm, sunrise, a wave of light.
+Owner: an animation before the price slide, "very artistic": what can go wrong without a guide (the grey of
+the slides before) against calm, saving and earning with WTG, ending in "Spar mit uns!". Three rounds of his
+feedback: (1) a first version with cards on a grey and a cream half was "not artistic enough": now one
+scene, the coast in a storm, sunrise, a wave of light; (2) 7 s was "far too fast, one does not get what
+is going on": now 17 s, one thing at a time, with pauses, and "no overlaps"; (3) the two labels "Ohne
+Guide" / "Mit Work & Travel Guide" looked cramped in the corners: now one large title in the middle at
+the top that changes with the light.
 
 Done and verified (Chromium, test camera):
 - `web/src/ui/price-intro.ts`, styles at the end of `web/src/styles/app.css`, texts `intro` in
   `web/src/i18n/de.ts`, hook in `go()` (`web/src/ui/stage.ts`), skip for guests in `web/src/call/call.ts`.
-- `e2e/intro.test.cjs`, 4 tests: the story frame by frame (five lines of what goes wrong, six weeks of
-  −500 €, −3.000 €; then the five counterparts, the weeks of slide 13, +3.000 €, rolling through zero and
-  never back; the headline on the sunset); it ends on the price slide with no styles left on it; skip by
-  key and by click, the skipping key press does not page on; none backwards, on a jump, with reduced
-  motion; in a call both play it (17–47 ms after the key press), both are on the price slide after
-  7.1 s, and a skip reaches the guest in about 20 ms.
-- With `spots`, `offer`, `transition`, `visual`: 21/21. `npm test` 5/5. JS before the call 77.8 kB gz.
-- Looked at: every 0.1 s as stills, and a 30 fps render (1920x1080, frames seeked on the timeline).
+- `e2e/intro.test.cjs`, 5 tests:
+  - the story in order: the lines come one at a time while the counter waits at 0; then six weeks of
+    −500 € down to −3.000 €; the counter turns to +3.000 € (through zero, never back) while the lines are
+    still the bad ones; then the lines flip one by one, top to bottom; they have left before the headline;
+    it ends on the price slide with no styles left on it;
+  - nothing lies on anything else: every 0.1 s the boxes of title, label, counter, caption, weeks, lines,
+    headline, sun, island and birds are compared pairwise; the check found three overlaps while it was
+    written (a line dropping across the one above, the counter swelling into its label, the island's box
+    reaching the headline), all removed;
+  - skip by key and by click, the skipping key press does not page on; it plays again next time;
+  - none backwards, on a jump, with reduced motion;
+  - in a call both play it (12–28 ms after the key press), both are on the price slide after 17.1 s,
+    a skip reaches the guest in about 25 ms, the video circles are hidden meanwhile.
+- With `spots`, `offer`, `transition`, `visual` (before the title change): 22/22. `npm test` 5/5. JS before
+  the call 77.8 kB gz.
+- Looked at: stills every 0.5 s and a 30 fps render (1920x1080, frames seeked on the timeline).
 
-Not verified: Safari and phones (frame rate with the canvas and the mask); the owner's opinion of the
-second version; the full e2e suite was not repeated after this change.
-
+Not verified: Safari and phones (frame rate with the canvas and the mask); the owner's opinion of this
+version; the full e2e suite was not repeated after this change.

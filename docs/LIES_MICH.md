@@ -97,10 +97,11 @@ IT-Team die Formel geprüft hat. Anleitung für das IT-Team: `web/src/offer/READ
 
 ## Die Animation vor der Preisfolie
 
-Wenn du von der Folie davor einen Schritt weiter auf die Preisfolie gehst, läuft zuerst etwa 7 Sekunden
-eine Animation: erst der Sturm „Ohne Guide“ mit allem, was schiefgehen kann, und dem Zähler bis −3.000 €,
-dann geht die Sonne auf, alles dreht sich ins Gute (+3.000 €), dann „Spar mit uns!“ und die Preisfolie.
-Dein Kunde sieht sie gleichzeitig.
+Wenn du von der Folie davor einen Schritt weiter auf die Preisfolie gehst, läuft zuerst 17 Sekunden eine
+Animation: erst der Sturm „Ohne Guide“ – Zeile für Zeile, was schiefgehen kann, dann zählen sechs Wochen
+den Zähler auf −3.000 €. Dann geht die Sonne auf, der Zähler dreht auf +3.000 €, und die Zeilen klappen
+einzeln ins Gute um. Am Ende steht „Spar mit uns!“, und die Sonne öffnet sich zur Preisfolie. Dein Kunde
+sieht sie gleichzeitig; die Kamerakreise sind solange ausgeblendet.
 
 - Überspringen: einfach noch einmal weiterklicken (oder auf die Folie klicken). Du landest dann direkt auf
   der Preisfolie, nicht eine Folie weiter.
