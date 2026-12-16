@@ -1100,19 +1100,23 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
 
 29. **An animation leads into the price slide** (owner's request, 2026-12-16; extends 26). One step forward
     onto the price slide (`kind: 'price'`) plays 17 s first (`web/src/ui/price-intro.ts`, texts in i18n
-    `intro`): the coast of Face to Face in a storm, title "Ohne Guide" (rain; six lines of what can go
-    wrong come in one by one, and with every line a week of −500 € lands on the left and the counter
-    falls, down to −3.000 €; one sheet of lightning), then the brand's sun rises on the horizon and a
-    wave of light rolls out from it; where it passes the storm becomes the sunset, the title becomes
-    "Mit Work & Travel Guide", the counter goes back to 0 and the weeks empty; then the lines flip to
-    their counterparts one by one, top to bottom, and with every line the week of slide 13 comes back
-    (−500, +700, +700 …) while the counter adds it up: −500, +200, +900 … +3.000 €; they leave, a burst
-    of sparks out of the sun, "Spar mit uns!"; the sun opens onto the price slide, whose card and rows
-    come in, the monthly price last. *Words and figures* are the built-in slides' own (4: wrong cross;
-    5 and 6: 6–8 weeks against two weeks; 7 and 15: 45 % against 15 % tax; 13: the weeks, −3.000 € and
-    +3.000 €; 14: the pairs of the two lists); nothing new is claimed. The lines carry no amounts (owner:
-    none on the right, or one that fits the left; the slides give none per line), and a line landing
-    together with a week does not say that this line costs 500 €: the boxes are labelled as weeks. An edited deck keeps these texts: if the slides
+    `intro`): the coast of Face to Face in a storm, title "Ohne Guide" (rain; three lines of what can go
+    wrong come in one by one, and with every line two weeks of −500 € land on the left and the counter
+    falls: −1.000, −2.000, −3.000 €; one sheet of lightning), then the brand's sun rises on the horizon
+    and a wave of light rolls out from it; where it passes the storm becomes the sunset, the title
+    becomes "Mit Work & Travel Guide", the counter goes back to 0 and the weeks empty; then the lines
+    flip to their counterparts one by one, top to bottom, and with every line its two weeks of slide 13
+    come back (−500 and +700, then +700 and +700 …) while the counter adds them up: +200, +1.600,
+    +3.000 €; they leave, a burst of sparks out of the sun, "Spar mit uns!"; the sun opens onto the
+    price slide, whose card and rows come in, the monthly price last.
+    *The three lines* (owner: at most three, the ones that matter most for the sale, each something WTG
+    itself does; the tax rate was taken out as "not ours"): the job search from Germany instead of 6–8
+    weeks of searching after landing (slides 5, 6, 14), the visa application filled in together instead
+    of a wrong cross that costs months (slide 4), the guide who is there 24/7 instead of hardly any help
+    when something goes wrong (slides 9, 10, 14). The weeks, −3.000 € and +3.000 € are slide 13's;
+    nothing new is claimed. The lines carry no amounts (owner: none on the right, or one that fits the
+    left; the slides give none per line), and a line landing together with two weeks does not say that
+    this line costs 1.000 €: the boxes are labelled as weeks. An edited deck keeps these texts: if the slides
     they quote are changed, change `intro` in `web/src/i18n/de.ts` too.
     *Pace and layout* (owner: a 7 s version was far too fast to follow, and nothing may overlap): one
     thing at a time, with pauses; left and right move together (a line and its week); the sun

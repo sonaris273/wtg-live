@@ -219,14 +219,14 @@ export const de = {
     gainCap: 'auf dem Konto, während andere noch suchen',
     week: (n: number) => `W${n}`,
     pairs: [
-      // Six lines for the six weeks of slide 13: with every line a week goes by on the left. No amounts on
-      // the lines themselves (the slides give none per line).
-      { bad: 'Falsches Kreuz im Antrag', good: 'Antrag gemeinsam ausgefüllt' },
-      { bad: '6–8 Wochen Jobsuche', good: 'Bei uns: zwei Wochen' },
-      { bad: '45 % Steuerabzug', good: 'Nur 15 % Steuern' },
-      { bad: 'Überfordert von der Vorbereitung', good: 'Ein System, das für dich arbeitet' },
-      { bad: 'Kein Überblick über Kosten', good: 'Kosten klar, bevor du buchst' },
-      { bad: 'Kaum Hilfe vor Ort', good: 'Guide, Jax & Anwälte vor Ort' },
+      // Three lines, the three that matter most for the sale (owner: at most three, so that one can read
+      // and take them in), each a thing WTG itself does (owner: not the tax rate, that is not ours): the
+      // job search from Germany (slides 6, 14), the visa application filled in together (slide 4), the
+      // guide who is there 24/7 (slides 9, 10). Two of slide 13's six weeks go by with each.
+      // No amounts on the lines themselves (the slides give none per line).
+      { bad: '6–8 Wochen Jobsuche nach der Landung', good: 'Jobsuche schon aus Deutschland heraus' },
+      { bad: 'Ein falsches Kreuz im Visum kostet Monate', good: 'Deinen Visumsantrag füllen wir mit dir aus' },
+      { bad: 'Kaum Hilfe, wenn etwas schiefgeht', good: '24/7 dein Guide an deiner Seite' },
     ],
     say1: 'Spar',
     say2: 'mit uns!',

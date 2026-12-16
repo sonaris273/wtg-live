@@ -9,16 +9,17 @@
 // counterparts one by one, top to bottom.
 //
 // The pace is for reading along, one thing at a time, and nothing lies on top of anything else (the owner
-// found a 7 s version far too fast and asked for about 17 s without overlaps). Left and right belong
-// together (owner): with every line on the right a week goes by on the left.
+// found a 7 s version far too fast and asked for about 17 s without overlaps). There are three lines only,
+// the three that matter most for the sale (owner), and left and right belong together: with every line on
+// the right two of slide 13's six weeks go by on the left.
 //    0.0 –  1.2  the storm comes over the slide
-//    1.2 –  6.5  what can go wrong: a line every 0.95 s, and with each line a week of −500 €: down to −3.000 €
-//    6.9 –  7.4  one sheet of lightning, it stands
-//    7.4 –  9.8  sunrise, the wave of light; it takes the counter back to 0 and empties the weeks
-//    9.5 – 12.3  the lines flip one by one, top to bottom, and with each the week of slide 13 comes back:
-//                −500, +700, +700 …, the counter −500, +200, +900 … +3.000 €; they stand until 13.1
-//   13.1 – 15.6  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
-//   15.6 – 17.0  the sun opens onto the price slide, its card and rows come in, the monthly price last
+//    1.2 –  5.0  what can go wrong: a line every 1.5 s, and with each two weeks of −500 €: −1.000, −2.000, −3.000 €
+//    5.5 –  6.2  one sheet of lightning, it stands
+//    6.2 –  8.8  sunrise, the wave of light; it takes the counter back to 0 and empties the weeks
+//    8.6 – 11.2  the lines flip one by one (a second apart), and with each its two weeks of slide 13 come
+//                back: the counter +200, +1.600, +3.000 €; they stand until 12.6
+//   12.6 – 15.5  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
+//   15.5 – 17.0  the sun opens onto the price slide, its card and rows come in, the monthly price last
 // The sun has the middle to itself (the counter is left of it, the lines right of it); texts that share a
 // place change one after the other, never through each other.
 //
@@ -34,7 +35,11 @@ const T = de.intro;
 export const INTRO_SECONDS = 17;
 const WEEKS = 6, STEP = 500, GAIN = [-500, 700, 700, 700, 700, 700];
 /** When things happen (seconds): lines come in (a week ticks TICK after each), lightning, the wave, lines flip, leaving, burst, opening. */
-const I0 = 1.2, ID = .95, TICK = .22, FLASH = 6.9, WAVE0 = 7.4, WAVE1 = 9.8, F0 = 9.5, FD = .45, LEAVE = 13.1, BURST = 13.6, OPEN = 15.6;
+const I0 = 1.2, ID = 1.5, TICK = .22, FLASH = 5.5, WAVE0 = 6.2, WAVE1 = 8.8, F0 = 8.6, FD = 1, LEAVE = 12.6, BURST = 13.1, OPEN = 15.5;
+/** Weeks per line, and when week `k` lands (storm) and comes back (sunset): the two of a line 0.2 s apart. */
+const PER = WEEKS / T.pairs.length;
+const weekIn = (k: number) => I0 + Math.floor(k / PER) * ID + TICK + (k % PER) * .2;
+const weekBack = (k: number) => F0 + Math.floor(k / PER) * FD + .25 + (k % PER) * .2;
 const RMAX = 68;
 /** The sun's place: % of the stage width, % of its height (the horizon of Face to Face). */
 const SUN = { x: 50, y: 66 };
@@ -174,7 +179,7 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * .2, y + len); ctx.stroke();
       }
       for (const p of FX.embers) {
-        const s = t - (I0 + TICK + .02 + p.k * ID);
+        const s = t - (weekIn(p.k) + .02);
         if (s <= 0 || s >= p.life) continue;
         const x = (p.x + p.vx * s) * u, y = p.y / 100 * H + (p.vy * s + 26 * s * s) * u;
         ctx.globalAlpha = (1 - s / p.life) ** 1.3 * stormA; ctx.fillStyle = p.c;
@@ -269,16 +274,16 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       badgeGood.style.transform = `translateX(-50%) ${g.tr} scale(${lerp(.75, 1, E.outBack(turned, 1.8)).toFixed(4)})`;
     }
 
-    // Left and right belong together. 1 · with every line a week of −500 € lands and the counter falls;
-    // 2 · the wave takes the counter back to 0 and empties the weeks; then with every line that flips the
-    // week of slide 13 comes back (−500, +700 …) and the counter adds it up to +3.000 €.
+    // Left and right belong together. 1 · with every line its two weeks of −500 € land and the counter falls;
+    // 2 · the wave takes the counter back to 0 and empties the weeks; then with every line that flips its
+    // two weeks of slide 13 come back (−500 and +700, then +700 and +700 …) and the counter adds them up.
     const roll = E.ioC(clamp((R - dist(41, 37.3)) / (dist(8, 37.3) - dist(41, 37.3))));
     let landed = 0, gained = 0, counting = false;
     weeks.forEach((w, k) => {
-      const tIn = I0 + k * ID + TICK, pIn = seg(t, tIn, tIn + .32);
+      const tIn = weekIn(k), pIn = seg(t, tIn, tIn + .32);
       landed += E.outC(seg(t, tIn + .05, tIn + .3));
       const x = 8.6 + k * 5.9, cleared = clamp((R - dist(x, 59)) / 4 + .5);
-      const tF = F0 + k * FD + .25, pF = seg(t, tF, tF + .3);
+      const tF = weekBack(k), pF = seg(t, tF, tF + .3);
       if (t >= tF) counting = true;
       gained += (GAIN[k] as number) * E.outC(pF);
       const g = leave(.02 * k);
@@ -298,8 +303,9 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       numWrap.classList.toggle('up', shownV > 0);
       numWrap.classList.toggle('nil', shownV === 0);
       // a jolt each time a week lands
-      const k = Math.min(WEEKS - 1, Math.max(0, Math.floor((t - I0 - TICK) / ID)));
-      const since = t - (I0 + TICK + k * ID), jolt = t >= I0 + TICK && t < WAVE0 ? Math.exp(-since * 12) * Math.sin(since * 50) : 0;
+      let last = -1;
+      for (let k = 0; k < WEEKS; k++) if (t >= weekIn(k)) last = k;
+      const since = last < 0 ? 0 : t - weekIn(last), jolt = last >= 0 && t < WAVE0 ? Math.exp(-since * 12) * Math.sin(since * 50) : 0;
       const g = leave(.06);
       numWrap.style.transform = `${g.tr} translate(${px(jolt * .4 * u)},${px(Math.abs(jolt) * .3 * u)})`;
       numWrap.style.opacity = op(seg(t, .8, 1.2) * (1 - g.g));
@@ -319,7 +325,7 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       const t0 = I0 + i * ID, p = seg(t, t0, t0 + .5);
       // each line comes in from the right, in its own row (never across the line above)
       const drop = E.outBack(p, 1.6);
-      const flip = E.ioC(seg(t, F0 + i * FD, F0 + i * FD + .55));
+      const flip = E.ioC(seg(t, F0 + i * FD, F0 + i * FD + .6));
       const g = leave(.03 * i);
       li.style.opacity = op(p * 2.5 * (1 - g.g));
       li.style.transform = `${g.tr} translateX(${px((1 - drop) * 7 * u)})`;
