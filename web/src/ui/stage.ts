@@ -1,8 +1,9 @@
 // Slides: building the stage and the slide change animation (ported from legacy/app.js).
 import { de } from '../i18n/de';
-import { DECK } from './deck';
+import { DECK, PRICE_INDEX } from './deck';
+import { priceIntro } from './price-intro';
 import { emit, el, hooks, idle, S } from './state';
-import { run } from './timeline';
+import { run, T } from './timeline';
 import type { Layer } from './types';
 import { $, $$, E, esc, RM } from './util';
 
@@ -71,10 +72,18 @@ export function ui(): void {
   if (!S.guest) try { if (location.hash !== h) history.replaceState(null, '', h); } catch { /* frame without history */ }
 }
 
+/** The animation into the price slide is running (deviation 29). */
+let intro = false;
+export const introRunning = (): boolean => intro;
+/** Ends the animation into the price slide at once, on the price slide. */
+export function skipIntro(): void { if (intro) T.finish(); }
+
 // S.at = target currently being paged to (so a fast double click on the clicker moves two slides)
 export function go(n: number, how?: string): void {
   if (S.mode !== 'deck') return;
   n = Math.max(0, Math.min(N - 1, n | 0));
+  // Any paging during the animation into the price slide skips it (and tells the guests to skip it too).
+  if (intro) { const at = S.at; skipIntro(); if (!S.guest) emit({ i: at, mode: 'deck', how: 'jump' }); return; }
   if (S.busy) { if (!how && n !== S.at) { S.queue = n; S.at = n; } return; }
   if (n === S.i) return;
   const a = slides[S.i] as HTMLElement, b = slides[n] as HTMLElement, dir = n > S.i ? 1 : -1;
@@ -86,6 +95,22 @@ export function go(n: number, how?: string): void {
   const dur = jump ? .5 : .9;
   $('#count').textContent = `${n + 1} / ${N}`;
   $('#progress i').style.width = ((n + 1) / N * 100).toFixed(2) + '%';
+  const finish = () => {
+    for (const s of [a, b]) { s.style.cssText = ''; $('.shade', s).style.opacity = '0'; }
+    a.classList.remove('cur'); b.classList.remove('anim'); b.classList.add('cur');
+    edge.style.opacity = '0';
+    S.i = n; S.busy = false;
+    playVideos(); ui();
+    const q = S.queue; S.queue = null;
+    if (q !== null && q !== n) go(q); else idle();
+  };
+  // One step forward onto the price slide: the animation leads into it (not with reduced motion: `jump`).
+  if (!jump && dir > 0 && n === PRICE_INDEX) {
+    b.classList.remove('anim');
+    intro = true;
+    priceIntro(a, b, () => { intro = false; finish(); });
+    return;
+  }
   run(dur, t => {
     const p = E.ioQ(t / dur);
     if (jump) {
@@ -101,15 +126,7 @@ export function go(n: number, how?: string): void {
     b.style.transform = `translateX(${dir * 9 * (1 - p)}%)`;
     edge.style.left = x + '%';
     edge.style.opacity = Math.sin(p * Math.PI).toFixed(3);
-  }, () => {
-    for (const s of [a, b]) { s.style.cssText = ''; $('.shade', s).style.opacity = '0'; }
-    a.classList.remove('cur'); b.classList.remove('anim'); b.classList.add('cur');
-    edge.style.opacity = '0';
-    S.i = n; S.busy = false;
-    playVideos(); ui();
-    const q = S.queue; S.queue = null;
-    if (q !== null && q !== n) go(q); else idle();
-  });
+  }, finish);
 }
 export const next = (): void => go(S.at + 1);
 export const prev = (): void => go(S.at - 1);

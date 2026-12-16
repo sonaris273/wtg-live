@@ -95,6 +95,19 @@ ihrem Betrag, und das Alter, wenn du eins eingetragen hast.
 ausgedacht). Die Leiste zeigt dir das als roten Hinweis. Nenn den Preis noch nicht verbindlich, bis das
 IT-Team die Formel geprüft hat. Anleitung für das IT-Team: `web/src/offer/README.md`.
 
+## Die Animation vor der Preisfolie
+
+Wenn du von der Folie davor einen Schritt weiter auf die Preisfolie gehst, läuft zuerst etwa 7 Sekunden
+eine Animation: erst der Sturm „Ohne Guide“ mit allem, was schiefgehen kann, und dem Zähler bis −3.000 €,
+dann geht die Sonne auf, alles dreht sich ins Gute (+3.000 €), dann „Spar mit uns!“ und die Preisfolie.
+Dein Kunde sieht sie gleichzeitig.
+
+- Überspringen: einfach noch einmal weiterklicken (oder auf die Folie klicken). Du landest dann direkt auf
+  der Preisfolie, nicht eine Folie weiter.
+- Sie läuft nicht, wenn du rückwärts gehst oder über die Übersicht direkt auf die Preisfolie springst.
+- Alle Zahlen und Sätze darin stammen von euren Folien. Wenn ihr diese Folien ändert, muss die IT die
+  Texte der Animation mit ändern.
+
 ## Präsentation ändern
 
 Du kannst die Folien selbst austauschen, ohne jemanden aus der Technik. Öffne

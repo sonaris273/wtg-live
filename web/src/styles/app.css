@@ -574,3 +574,98 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
 .ps-why.noamt .pw-row{grid-template-columns:calc(54 * var(--u)) 1fr}
 @media (prefers-reduced-motion:reduce){.pw-bar i{transition:none}}
 .o-sub{margin:3px 0 0;font-size:11.5px;color:rgba(255,255,255,.6)}
+
+/* The animation into the price slide (deviation 29, ui/price-intro.ts). Sizes in cqw: it scales with the stage.
+   No transitions in here: every frame is set by the timeline. */
+#intro{position:absolute;inset:0;z-index:6;display:none;overflow:hidden;pointer-events:none;font-family:Switzer,"Helvetica Neue",Arial,sans-serif;
+  font-variant-numeric:tabular-nums;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat}
+#intro.on{display:block}
+#intro p,#intro ul,#intro h2{margin:0;padding:0;list-style:none}
+#intro svg{display:block;width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.in-storm,.in-sky,.in-lay,.in-scene,.in-fx{position:absolute;inset:0}
+.in-fx{width:100%;height:100%}
+.in-scene{transform-origin:50% 66%}
+/* The coast in the storm: a cold dusk sky over a dark sea, the horizon where Face to Face has it. */
+.in-storm{overflow:hidden;background:#15161d}
+.in-storm .in-scene{background:linear-gradient(180deg,#13141b 0%,#23252f 24%,#3a3c49 48%,#5b5a66 62%,#6c6873 66%,#2a2b35 66.2%,#1b1c24 82%,#101117 100%)}
+.in-cl{position:absolute;border-radius:50%}
+.in-cl.a{left:-20cqw;top:-10cqw;width:90cqw;height:30cqw;background:radial-gradient(closest-side,rgba(8,9,14,.85),rgba(8,9,14,.5) 55%,transparent)}
+.in-cl.b{right:-25cqw;top:-4cqw;width:95cqw;height:28cqw;background:radial-gradient(closest-side,rgba(10,11,17,.8),rgba(10,11,17,.45) 55%,transparent)}
+.in-cl.c{left:10cqw;top:12cqw;width:80cqw;height:20cqw;background:radial-gradient(closest-side,rgba(120,124,140,.22),rgba(60,62,74,.12) 60%,transparent)}
+.in-ssea{position:absolute;inset:66.2% 0 0 0;background:repeating-linear-gradient(180deg,rgba(255,255,255,.05) 0,rgba(255,255,255,.05) .12cqw,transparent .12cqw,transparent 1.6cqw);
+  -webkit-mask-image:linear-gradient(180deg,#000,transparent 80%);mask-image:linear-gradient(180deg,#000,transparent 80%)}
+.in-flash{position:absolute;inset:0;opacity:0;background:radial-gradient(60% 55% at 26% 18%,rgba(214,226,255,.95),rgba(170,186,230,.35) 45%,transparent 75%)}
+.in-storm .grain{opacity:.12}
+.in-vig{position:absolute;inset:0;background:radial-gradient(120% 100% at 50% 50%,transparent 45%,rgba(4,4,8,.7) 100%)}
+/* The same coast in the brand's sunset, shown through the growing circle of light. */
+.in-sky{visibility:hidden;overflow:hidden}
+.in-sky .in-scene{background:linear-gradient(180deg,#120a26 0%,#24113f 18%,#4a1d5e 34%,#8d3367 48%,#d4566a 58%,#f6815d 63%,#ffb067 66%)}
+.in-isle{position:absolute;right:0;bottom:34%;width:40cqw;height:16cqw}
+.in-isle svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;stroke:none!important}
+#intro .in-bird{position:absolute;left:0;top:0;width:4.4cqw;height:auto;overflow:visible;stroke:none;opacity:0}
+#intro .in-bird:nth-of-type(2){width:3.4cqw}
+#intro .in-bird:nth-of-type(3){width:2.8cqw}
+.in-front{position:absolute;left:0;top:0;border-radius:50%;opacity:0;
+  box-shadow:0 0 0 .22cqw rgba(255,244,200,.95),0 0 2.6cqw .9cqw rgba(255,196,110,.7),0 0 9cqw 3cqw rgba(255,150,90,.28),inset 0 0 5cqw 1cqw rgba(255,220,150,.35)}
+
+.in-badge{position:absolute;top:4.2cqw;display:flex;align-items:center;gap:.9cqw;height:3.8cqw;padding:0 1.7cqw 0 .8cqw;border-radius:9cqw;
+  font-weight:800;font-size:1.7cqw;letter-spacing:-.01em;white-space:nowrap;opacity:0}
+.in-badge span{display:block;width:2.3cqw;height:2.3cqw;padding:.5cqw;border-radius:50%;box-sizing:border-box}
+.in-badge.bad{left:6cqw;color:#ecebf1;background:rgba(255,255,255,.1);box-shadow:inset 0 0 0 1px rgba(255,255,255,.24)}
+.in-badge.bad span{background:rgba(255,255,255,.16)}
+.in-badge.good{right:5cqw;color:#1d1035;background:linear-gradient(90deg,#ff8a5c,#ffc93c);box-shadow:0 .8cqw 2.2cqw rgba(255,140,60,.35)}
+.in-badge.good span{background:#fff;color:#f0614f}
+
+.in-count{position:absolute;left:6cqw;top:9.5cqw;width:47cqw}
+.in-count span.bad,.in-count span.good{position:absolute;left:0;top:0;white-space:nowrap;opacity:0}
+.in-lab{position:relative;height:1.8cqw;font-weight:800;font-size:1.2cqw;letter-spacing:.22em;text-transform:uppercase}
+.in-lab .bad{color:#bdbac8}.in-lab .good{color:#ffd35c}
+.in-num{position:relative;height:11.6cqw;margin-top:1.2cqw!important;font-weight:800;font-size:11.5cqw;line-height:1;letter-spacing:-.045em;color:#ff5f52;
+  white-space:nowrap;transform-origin:24% 60%;opacity:0;text-shadow:0 0 3.4cqw rgba(255,80,60,.5),0 .5cqw 1.6cqw rgba(0,0,0,.35)}
+.in-num b{position:relative;font-weight:800}
+.in-num.up{color:#5fe89a;text-shadow:0 0 3.4cqw rgba(90,235,150,.5),0 .5cqw 1.6cqw rgba(30,8,50,.4)}
+.in-cap{position:relative;height:2.8cqw;margin-top:1cqw!important;font-weight:600;font-size:2cqw}
+.in-cap .bad{color:#b4b1c0}.in-cap .good{color:#fff4e6}
+.in-weeks{display:flex;align-items:center;gap:.7cqw;margin-top:2cqw}
+.in-wk{flex:none;width:5.2cqw;height:5.3cqw;box-sizing:border-box;border-radius:.9cqw;display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:.15cqw;background:rgba(24,12,36,.6);box-shadow:inset 0 0 0 1px rgba(255,95,82,.6);opacity:0}
+.in-wk small{font-size:.9cqw;font-weight:700;letter-spacing:.06em;color:#c9c6d3}
+.in-wk b{font-size:1.4cqw;font-weight:800;color:#ff6a5e;white-space:nowrap}
+.in-wk.up{background:rgba(24,12,36,.6);box-shadow:inset 0 0 0 1px rgba(95,232,154,.75)}
+.in-wk.up b{color:#5fe89a}
+.in-wk.up small{color:#e9e2f4}
+
+.in-list{position:absolute;left:55cqw;top:9.8cqw;width:40cqw}
+.in-list li{position:relative;height:6.4cqw;margin-bottom:1.9cqw;opacity:0}
+.in-face{position:absolute;inset:0;display:flex;align-items:center;gap:1.3cqw;padding:0 1.8cqw 0 1.5cqw;border-radius:1.4cqw;box-sizing:border-box;
+  -webkit-backface-visibility:hidden;backface-visibility:hidden}
+.in-face .mk{flex:none;width:3.1cqw;height:3.1cqw;padding:.72cqw;border-radius:50%;box-sizing:border-box}
+.in-face .tx{font-size:2.05cqw;font-weight:700;letter-spacing:-.015em;white-space:nowrap}
+.in-face.bad{background:rgba(20,21,30,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 1cqw 2.4cqw rgba(0,0,0,.35);color:#d8d6e2}
+.in-face.bad .mk{background:rgba(255,95,82,.2);color:#ff6a5e}
+.in-face.bad .tx{text-decoration:line-through;text-decoration-color:rgba(255,106,94,.9);text-decoration-thickness:.18cqw}
+.in-face.bad em{margin-left:auto;font-style:normal;font-weight:800;font-size:2.05cqw;color:#ff6a5e}
+.in-face.good{background:#fffaf2;box-shadow:0 1.2cqw 3cqw rgba(20,6,40,.4),0 0 2.4cqw rgba(255,200,120,.35),inset 0 0 0 1px rgba(255,190,110,.5);color:#1d1035;visibility:hidden}
+.in-face.good .mk{background:#1f9d57;color:#fff}
+.in-face.good .tx{font-weight:800}
+
+.in-rays{position:absolute;left:50%;top:66%;width:120cqw;height:120cqw;border-radius:50%;
+  background:repeating-conic-gradient(from 0deg,rgba(255,226,150,0) 0deg,rgba(255,232,170,.42) 1.6deg,rgba(255,226,150,0) 4deg,rgba(255,226,150,0) 11.25deg,rgba(255,214,140,.2) 13deg,rgba(255,226,150,0) 15deg,rgba(255,226,150,0) 22.5deg);
+  -webkit-mask-image:radial-gradient(circle,rgba(0,0,0,.9) 8%,rgba(0,0,0,.35) 30%,transparent 60%);mask-image:radial-gradient(circle,rgba(0,0,0,.9) 8%,rgba(0,0,0,.35) 30%,transparent 60%)}
+.in-halo{position:absolute;left:50%;top:66%;width:90cqw;height:90cqw;border-radius:50%;
+  background:radial-gradient(circle,rgba(255,228,150,.6) 0,rgba(255,170,110,.3) 14%,rgba(240,110,110,.1) 30%,transparent 48%)}
+.in-sun{position:absolute;left:50%;bottom:34%;width:16cqw;height:8cqw;border-radius:8cqw 8cqw 0 0;transform-origin:50% 100%;
+  background:radial-gradient(circle at 50% 100%,#fffdf4 0,#fff8dc 52%,#ffe7a6 80%,#ffd27a 100%);box-shadow:0 0 3cqw rgba(255,226,140,.6),0 0 9cqw rgba(255,170,100,.4)}
+.in-sea{position:absolute;inset:66% 0 0 0;background:linear-gradient(180deg,#f2875f 0%,#c9506a 12%,#7a2b66 34%,#3a1650 62%,#170b2c 100%)}
+.in-refl{position:absolute;left:50%;top:67.5%;width:15cqw;height:14cqw;opacity:0;
+  background:repeating-linear-gradient(180deg,#fff7df 0,#fff7df .55cqw,transparent .55cqw,transparent 1.5cqw);
+  clip-path:polygon(0 0,100% 0,62% 100%,38% 100%);-webkit-mask-image:linear-gradient(180deg,#000,transparent);mask-image:linear-gradient(180deg,#000,transparent)}
+.in-say{position:absolute;left:50%;top:28%;visibility:hidden;text-align:center;text-shadow:0 .5cqw 2.2cqw rgba(18,6,36,.45);white-space:nowrap;font-weight:800;font-size:12.5cqw;line-height:.92;letter-spacing:-.045em;color:#fff}
+.in-say span{display:block}
+.in-say i{display:inline-block;font-style:normal;opacity:0}
+.in-say i.sp{width:.26em}
+.in-ring{position:absolute;left:0;top:0;border-radius:50%;opacity:0;box-shadow:0 0 0 .35cqw rgba(255,238,180,.95),0 0 3.2cqw 1.1cqw rgba(255,170,90,.65)}
+
+/* In a call the video circles step back while it plays. */
+#people{transition:opacity .45s ease}
+body.intro #people,body.intro #me-place{opacity:.16}

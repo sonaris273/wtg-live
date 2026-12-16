@@ -11,7 +11,8 @@ export const T: Timeline = {
   manual: !!window.__wtgManual,
   cur: null,
   seek: t => { if (T.cur) T.cur.render(Math.min(t, T.cur.dur)); },
-  finish: () => { const c = T.cur; if (c) { c.render(c.dur); T.cur = null; if (c.done) c.done(); } },
+  // Also used to skip a running animation: the frame loop is stopped first, so `done` runs once.
+  finish: () => { const c = T.cur; cancelAnimationFrame(raf); if (c) { c.render(c.dur); T.cur = null; if (c.done) c.done(); } },
 };
 window.__wtg = T;
 

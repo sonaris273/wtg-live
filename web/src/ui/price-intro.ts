@@ -1,0 +1,376 @@
+// The animation that leads into the price slide (deviation 29): about 7 s, drawn live on one deterministic
+// timeline like the logo transition, so it is sharp on every screen, runs on the customer's screen at the
+// same time and can be seeked frame by frame in tests.
+//
+// One coast, twice. First in a storm ("Ohne Guide"): rain, dark clouds, what can go wrong drops in and the
+// weeks tick the counter down to −3.000 €, money falling off it like embers. Then the brand's sun rises on
+// the horizon and a wave of light rolls out from it: where it passes, the storm becomes the sunset of
+// Face to Face, every line flips to its counterpart and the counter rolls through zero to +3.000 €.
+//
+//   0.0 – 2.45  the storm
+//   2.45 – 4.3  sunrise, the wave of light
+//   4.5 – 6.0   everything gathers in the sun, a burst of sparks: "Spar mit uns!"
+//   6.0 – 7.0   the sun opens onto the price slide, its card and rows come in, the monthly price last
+//
+// Words and figures are the built-in slides' own (i18n `intro`). Per frame only transforms, opacity, two
+// clip/mask shapes and one canvas change; there are no CSS transitions in here.
+import { de } from '../i18n/de';
+import { P } from './logo-transition';
+import { el } from './state';
+import { run } from './timeline';
+import { $, $$, clamp, E, esc, lerp, mk, seg } from './util';
+
+const T = de.intro;
+export const INTRO_SECONDS = 7;
+const WEEKS = 6, STEP = 500, GAIN = [-500, 700, 700, 700, 700, 700];
+const WAVE0 = 2.45, WAVE1 = 4.3, RMAX = 68, BURST = 5.02;
+/** The sun's place: % of the stage width, % of its height (the horizon of Face to Face). */
+const SUN = { x: 50, y: 66 };
+
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const CROSS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
+const MINUS = '−';
+const money = (v: number): string => {
+  const r = Math.round(v / 50) * 50, a = Math.abs(r);
+  const n = a >= 1000 ? `${Math.floor(a / 1000)}.${String(a % 1000).padStart(3, '0')}` : String(a);
+  return `${r === 0 ? '' : r < 0 ? MINUS : '+'}${n} €`;
+};
+/** Yellow to orange to coral, as in the headlines of the slides. */
+const mix = (p: number): string => {
+  const stops: [number, number, number][] = [[255, 228, 106], [255, 194, 28], [255, 155, 61], [255, 122, 89]];
+  const x = clamp(p) * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(x)), f = x - i;
+  const a = stops[i] as [number, number, number], b = stops[i + 1] as [number, number, number];
+  return `rgb(${a.map((v, k) => Math.round(lerp(v, b[k] as number, f))).join(',')})`;
+};
+const letters = (w: string) => [...w].map(c => (c === ' ' ? '<i class="sp"> </i>' : `<i>${esc(c)}</i>`)).join('');
+const sine = (p: number) => .5 - .5 * Math.cos(Math.PI * clamp(p));
+
+let root: HTMLElement | null = null;
+function build(): HTMLElement {
+  if (root) return root;
+  const bird = (i: number, vb: string) => `<svg class="in-bird" viewBox="${vb}"><g fill="#2a1240">${(P.birds[i] as SVGElement).innerHTML}</g></svg>`;
+  root = mk(`<div id="intro" aria-hidden="true">
+    <div class="in-storm"><div class="in-scene">
+      <div class="in-cl a"></div><div class="in-cl b"></div><div class="in-cl c"></div>
+      <div class="in-ssea"></div><div class="in-flash"></div><div class="grain"></div><div class="in-vig"></div>
+    </div></div>
+    <div class="in-sky"><div class="in-scene">
+      <div class="in-rays"></div><div class="in-halo"></div><div class="in-sun"></div><div class="in-sea"></div><div class="in-refl"></div>
+      <div class="in-isle"><svg viewBox="0 0 440 300" preserveAspectRatio="xMaxYMax meet">
+        <path d="M10 300 C 90 292 170 268 250 252 C 320 238 380 236 440 238 L 440 300 Z" fill="#26103d"/>
+        <path d="M120 300 C 200 290 280 272 340 262 C 380 256 410 255 440 256 L 440 300 Z" fill="#1a0b2e"/>
+        <svg x="250" y="62" width="150" height="190" viewBox="378 131 126 139" preserveAspectRatio="xMidYMax meet" overflow="visible">
+          <g fill="#1f0c34">${P.palms.innerHTML}</g></svg></svg></div>
+      ${bird(0, '128 182 80 30')}${bird(1, '177 151 83 22')}${bird(0, '128 182 80 30')}
+    </div></div>
+    <div class="in-front"></div>
+    <canvas class="in-fx"></canvas>
+    <div class="in-lay">
+      <p class="in-badge bad"><span>${CROSS}</span>${esc(T.without)}</p>
+      <p class="in-badge good"><span>${CHECK}</span>${esc(T.withUs)}</p>
+      <div class="in-count">
+        <p class="in-lab"><span class="bad">${esc(T.costLabel)}</span><span class="good">${esc(T.gainLabel)}</span></p>
+        <p class="in-num"><b></b></p>
+        <p class="in-cap"><span class="bad">${esc(T.costCap)}</span><span class="good">${esc(T.gainCap)}</span></p>
+        <div class="in-weeks">${Array.from({ length: WEEKS }, (_, k) => `<span class="in-wk"><small>${esc(T.week(k + 1))}</small><b></b></span>`).join('')}</div>
+      </div>
+      <ul class="in-list">${T.pairs.map(p => `<li>
+        <span class="in-face bad"><span class="mk">${CROSS}</span><span class="tx">${esc(p.bad)}</span>${p.amt ? `<em>${esc(p.amt)}</em>` : ''}</span>
+        <span class="in-face good"><span class="mk">${CHECK}</span><span class="tx">${esc(p.good)}</span></span></li>`).join('')}</ul>
+    </div>
+    <h2 class="in-say"><span class="a">${letters(T.say1)}</span><span class="b">${letters(T.say2)}</span></h2>
+    <div class="in-ring"></div>
+  </div>`);
+  el.stage.appendChild(root);
+  return root;
+}
+
+/* ---------- particles: computed from the time alone, so every point in time looks the same ---------- */
+interface Rain { x: number; y: number; v: number; l: number; a: number }
+interface Ember { k: number; x: number; y: number; vx: number; vy: number; r: number; life: number; c: string }
+interface Front { a: number; o: number; l: number; ph: number; c: string }
+interface Mote { x: number; y: number; v: number; ph: number; r: number; a: number }
+interface Spark { vx: number; vy: number; k: number; life: number; d: number; w: number; c: string }
+const FX = (() => {
+  let seed = 4711;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  const gold = ['#fff6c8', '#ffe08a', '#ffc46b', '#ff9a3c', '#fc7465'];
+  const pick = (a: string[]) => a[(rnd() * a.length) | 0] as string;
+  return {
+    rain: Array.from({ length: 170 }, (): Rain => ({ x: rnd(), y: rnd(), v: .9 + rnd() * .9, l: .025 + rnd() * .05, a: .1 + rnd() * .22 })),
+    embers: Array.from({ length: WEEKS * 13 }, (_, n): Ember => ({
+      k: n % WEEKS, x: 9 + rnd() * 36, y: 30 + rnd() * 8, vx: (rnd() - .5) * 7, vy: 2 + rnd() * 9, r: .16 + rnd() * .3, life: .7 + rnd() * .6,
+      c: pick(['#ff5f52', '#ff7a59', '#ff9a3c', '#ffb37a']),
+    })),
+    front: Array.from({ length: 150 }, (): Front => ({ a: rnd() * Math.PI * 2, o: -1.6 + rnd() * 4.4, l: .5 + rnd() * 1.7, ph: rnd() * 6.28, c: pick(gold) })),
+    motes: Array.from({ length: 80 }, (): Mote => ({ x: rnd() * 100, y: rnd() * 66, v: .6 + rnd() * 1.6, ph: rnd() * 6.28, r: .08 + rnd() * .2, a: .25 + rnd() * .55 })),
+    burst: Array.from({ length: 190 }, (): Spark => {
+      const a = -Math.PI * rnd(), sp = 22 + rnd() * 62;
+      return { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * .8, k: 1.7 + rnd() * 1.5, life: .8 + rnd() * 1.1, d: rnd() * .12, w: .12 + rnd() * .24, c: pick(gold) };
+    }),
+  };
+})();
+
+type MaskStyle = CSSStyleDeclaration & { webkitMaskImage: string };
+const px = (v: number) => v.toFixed(2) + 'px';
+const op = (v: number) => clamp(v).toFixed(3);
+
+/**
+ * Plays the animation over slide `a` and ends on the price slide `b`. `done` runs once, when it has ended
+ * or was skipped (`run`'s timeline: `window.__wtg.finish()`).
+ */
+export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): void {
+  const r = build();
+  const W = el.stage.clientWidth, H = el.stage.clientHeight, u = W / 100; // u = 1 % of the stage width
+  const q = <E2 extends HTMLElement = HTMLElement>(s: string) => $<E2>(s, r);
+  const storm = q('.in-storm'), sky = q('.in-sky'), front = q('.in-front'), lay = q('.in-lay'), ring = q('.in-ring');
+  const scenes = $$('.in-scene', r), clouds = $$('.in-cl', r), flash = q('.in-flash');
+  const badgeBad = q('.in-badge.bad'), badgeGood = q('.in-badge.good');
+  const num = q('.in-num b'), numWrap = q('.in-num'), weeks = $$('.in-wk', r);
+  const items = $$('.in-list li', r);
+  const pairs = $$<HTMLElement>('.in-count span.bad, .in-count span.good', r);
+  const sun = q('.in-sun'), halo = q('.in-halo'), rays = q('.in-rays'), refl = q('.in-refl'), isle = q('.in-isle');
+  const birds = $$<SVGElement>('.in-bird', r);
+  const say = q('.in-say'), sayLetters = $$('.in-say i', r);
+  // "mit uns!" runs from yellow to coral, one colour per letter (a clipped gradient over moving letters is unreliable).
+  const second = $$('.in-say .b i', r);
+  second.forEach((l, i) => { l.style.color = mix(i / Math.max(1, second.length - 1)); });
+  const canvas = q<HTMLCanvasElement>('.in-fx'), ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
+  const dpr = Math.min(2, devicePixelRatio || 1);
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  // The price slide's own parts, for its entrance.
+  const card = $('.ps-card', b), left = $('.ps-left', b), big = $('.ps-big', b), foot = $('.ps-foot', b);
+  const rows = $$('.pw-row', b).filter(x => !x.hidden);
+
+  document.body.classList.add('intro');
+  r.classList.add('on');
+  const cx = SUN.x * u, cy = SUN.y / 100 * H;
+  /** Distance of a point (% of the width, % of the height) from the sun, in % of the width. */
+  const dist = (x: number, y: number) => Math.hypot(x - SUN.x, (y - SUN.y) / 100 * H / u);
+  const itemX = 75;
+
+  const draw = (t: number, R: number, stormA: number) => {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.lineCap = 'round';
+    // rain, slanted; and the money that falls off the counter with every week
+    if (stormA > 0) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.strokeStyle = '#cfd6e6';
+      for (const p of FX.rain) {
+        const y = ((p.y + t * p.v) % 1.15 - .08) * H, x = (p.x * 1.25 - .05) * W - y * .2, len = p.l * H;
+        ctx.globalAlpha = p.a * stormA; ctx.lineWidth = Math.max(1, .09 * u);
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * .2, y + len); ctx.stroke();
+      }
+      for (const p of FX.embers) {
+        const s = t - (.62 + p.k * .29);
+        if (s <= 0 || s >= p.life) continue;
+        const x = (p.x + p.vx * s) * u, y = p.y / 100 * H + (p.vy * s + 26 * s * s) * u;
+        ctx.globalAlpha = (1 - s / p.life) ** 1.3 * stormA; ctx.fillStyle = p.c;
+        ctx.beginPath(); ctx.arc(x, y, p.r * u, 0, 6.2832); ctx.fill();
+      }
+      // the wave of light wipes the storm's particles away
+      if (R > 0) { ctx.globalCompositeOperation = 'destination-out'; ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(cx, cy, R * u, 0, 6.2832); ctx.fill(); }
+    }
+    ctx.globalCompositeOperation = 'lighter';
+    // sparks riding the front of the wave
+    const wave = Math.sin(seg(t, WAVE0, WAVE1) * Math.PI) ** .5;
+    if (wave > 0) for (const p of FX.front) {
+      const rr = (R + p.o) * u, tw = .45 + .55 * Math.sin(t * 22 + p.ph);
+      const c = Math.cos(p.a), s = Math.sin(p.a);
+      ctx.globalAlpha = wave * tw; ctx.strokeStyle = p.c; ctx.lineWidth = Math.max(1, .1 * u);
+      ctx.beginPath(); ctx.moveTo(cx + c * rr, cy + s * rr); ctx.lineTo(cx + c * (rr + p.l * u), cy + s * (rr + p.l * u)); ctx.stroke();
+    }
+    // golden motes rising in the evening air, where the light already is
+    const air = seg(t, WAVE0 + .4, WAVE0 + 1.2) * (1 - seg(t, 6.05, 6.5));
+    if (air > 0) for (const p of FX.motes) {
+      const y = ((p.y - t * p.v * 2.2) % 66 + 66) % 66, x = p.x + Math.sin(t * .9 + p.ph) * 1.2;
+      if (dist(x, y) > R) continue;
+      ctx.globalAlpha = p.a * air * (.6 + .4 * Math.sin(t * 3 + p.ph)); ctx.fillStyle = '#ffe9a8';
+      ctx.beginPath(); ctx.arc(x * u, y / 100 * H, p.r * u, 0, 6.2832); ctx.fill();
+    }
+    // the burst out of the sun when everything has gathered in it
+    const tb = t - BURST;
+    if (tb > 0) for (const p of FX.burst) {
+      const s = tb - p.d;
+      if (s <= 0 || s >= p.life) continue;
+      const pos = (v: number): [number, number] => { const e = (1 - Math.exp(-p.k * v)) / p.k; return [cx + p.vx * e * u, cy + (p.vy * e + 5 * v * v) * u]; };
+      const [x1, y1] = pos(Math.max(0, s - .04)), [x2, y2] = pos(s);
+      ctx.globalAlpha = (1 - s / p.life) ** 1.5 * (1 - seg(t, 6.05, 6.4)); ctx.strokeStyle = p.c; ctx.lineWidth = Math.max(1, p.w * u);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  const render = (t: number) => {
+    // 0 · the storm comes over the slide; the price slide waits underneath once it has closed
+    const stormIn = E.outC(seg(t, 0, .5));
+    storm.style.opacity = op(stormIn);
+    b.classList.toggle('anim', t >= .62);
+    const R = RMAX * sine(seg(t, WAVE0, WAVE1));
+    // the camera pushes in during the storm and breathes out with the sunrise
+    const zoom = lerp(1, 1.06, seg(t, 0, WAVE0)) - .06 * E.outC(seg(t, WAVE0, WAVE0 + 1.3));
+    scenes.forEach(s => { s.style.transform = `scale(${zoom.toFixed(4)})`; });
+    clouds.forEach((c, i) => { c.style.transform = `translate(${px((i % 2 ? -1 : 1) * (1.6 + i * .7) * t * u)},${px(Math.sin(t * .6 + i * 2) * .5 * u)})`; });
+    // one sheet of lightning when the count has hit the bottom
+    flash.style.opacity = op(t >= 2.2 ? .55 * Math.exp(-(t - 2.2) * 15) : t >= 2.1 ? .22 * Math.exp(-(t - 2.1) * 30) : 0);
+    sky.style.clipPath = `circle(${px(R * u)} at ${px(cx)} ${px(cy)})`;
+    sky.style.visibility = R > 0 ? 'visible' : 'hidden';
+    front.style.width = front.style.height = px(2 * R * u);
+    front.style.transform = `translate(${px(cx - R * u)},${px(cy - R * u)})`;
+    front.style.opacity = op(Math.sin(seg(t, WAVE0, WAVE1) * Math.PI) ** .5);
+    draw(t, R, stormIn * (1 - seg(R, RMAX * .9, RMAX)));
+
+    // the sunset itself
+    {
+      const rise = E.outC(seg(t, WAVE0, WAVE0 + 1.15)), pop = Math.sin(seg(t, BURST - .1, BURST + .5) * Math.PI);
+      sun.style.transform = `translate(-50%,${px((1 - rise) * 8.4 * u)}) scale(${(1 + .14 * pop).toFixed(4)})`;
+      halo.style.transform = `translate(-50%,-50%) scale(${(lerp(.35, 1, E.outC(seg(t, WAVE0, WAVE0 + 1.6))) * (1 + .25 * pop)).toFixed(4)})`;
+      halo.style.opacity = op(.85 * seg(t, WAVE0, WAVE0 + .5) + .15 * pop);
+      rays.style.transform = `translate(-50%,-50%) rotate(${(t * 7).toFixed(2)}deg) scale(${lerp(.6, 1.08, E.outC(seg(t, WAVE0 + .2, 6))).toFixed(4)})`;
+      rays.style.opacity = op(.32 * seg(t, WAVE0 + .3, WAVE0 + 1.2) + .3 * seg(t, BURST - .2, BURST + .4));
+      refl.style.opacity = op(seg(t, WAVE0 + .7, WAVE0 + 1.5) * .9);
+      refl.style.transform = `translateX(-50%) scaleX(${lerp(.4, 1, E.outC(seg(t, WAVE0 + .7, WAVE0 + 1.8))).toFixed(4)})`;
+      isle.style.transform = `translateX(${px((1 - E.outC(seg(t, WAVE0 + .5, WAVE0 + 2))) * 5 * u)})`;
+      birds.forEach((bd, i) => {
+        const s = t - (WAVE0 + .5 + i * .55), x = -9 + s * (9.5 - i * 1.4), y = 9 + i * 5.2 + Math.sin(s * 1.3 + i) * 1.1;
+        bd.style.transform = `translate(${px(x * u)},${px(y * u)}) scaleY(${(1 - .5 * Math.abs(Math.sin(s * 5.2 + i))).toFixed(3)})`;
+        bd.style.opacity = op(s * 3);
+      });
+    }
+
+    // gathering in the sun (phase 3) applies to everything in the layout
+    const gather = (delay: number, x: number, y: number) => {
+      const g = E.ioC(seg(t, 4.5 + delay, 5.02 + delay));
+      return { g, tr: `translate(${px((SUN.x - x) * u * g)},${px((SUN.y - y) / 100 * H * g)}) scale(${lerp(1, .1, g).toFixed(4)})` };
+    };
+
+    // 1 · badges
+    {
+      const inB = E.outBack(seg(t, .22, .6), 1.4), passed = clamp((R - dist(13, 10)) / 6 + .5);
+      const g = gather(0, 13, 10);
+      badgeBad.style.opacity = op(seg(t, .22, .45) * (1 - passed) * (1 - g.g));
+      badgeBad.style.transform = `translateY(${px((1 - inB) * -2 * u)})`;
+      const pg = clamp((R - dist(84, 10)) / 7 + .5), g2 = gather(.04, 84, 10);
+      badgeGood.style.opacity = op(pg * 2 * (1 - g2.g));
+      badgeGood.style.transform = `${g2.tr} scale(${lerp(.6, 1, E.outBack(pg, 1.8)).toFixed(4)})`;
+    }
+
+    // 1 · the weeks tick the counter down; 2 · the wave rolls it up through zero
+    const roll = E.ioC(clamp((R - dist(49, 32)) / (dist(8, 32) - dist(49, 32))));
+    let landed = 0;
+    weeks.forEach((w, k) => {
+      const t0 = .6 + k * .29, p = seg(t, t0, t0 + .26);
+      landed += E.outC(seg(t, t0 + .05, t0 + .24));
+      const x = 8.6 + k * 5.9, flip = clamp((R - dist(x, 57)) / 4 + .5);
+      const g = gather(.02 * k, x, 57);
+      const good = flip > .5, v = good ? (GAIN[k] as number) : -STEP;
+      const txt = money(v);
+      const bEl = w.lastElementChild as HTMLElement;
+      if (bEl.textContent !== txt) bEl.textContent = txt;
+      w.classList.toggle('up', good && v > 0);
+      const drop = E.outBack(p, 2.2), turn = Math.abs(Math.cos(flip * Math.PI));
+      w.style.opacity = op(p * 3 * (1 - g.g));
+      w.style.transform = `${g.tr} translateY(${px((1 - drop) * -3.2 * u)}) scaleY(${turn.toFixed(4)})`;
+    });
+    {
+      const value = lerp(-STEP * landed, WEEKS * STEP, roll);
+      const txt = money(roll > 0 ? value : -STEP * landed);
+      if (num.textContent !== txt) num.textContent = txt;
+      numWrap.classList.toggle('up', roll > .5);
+      // a jolt each time a week lands, a swell as it turns
+      const k = Math.min(WEEKS - 1, Math.max(0, Math.floor((t - .6) / .29)));
+      const since = t - (.6 + k * .29), jolt = t >= .6 && t < WAVE0 ? Math.exp(-since * 14) * Math.sin(since * 60) : 0;
+      const swell = 1 + .1 * Math.sin(seg(roll, .35, 1) * Math.PI);
+      const g = gather(.06, 27, 32);
+      numWrap.style.transform = `${g.tr} translate(${px(jolt * .4 * u)},${px(Math.abs(jolt) * .3 * u)}) scale(${swell.toFixed(4)})`;
+      numWrap.style.opacity = op(seg(t, .4, .7) * (1 - g.g));
+      const g2 = gather(.1, 27, 45);
+      for (const e2 of pairs) {
+        const isGood = e2.classList.contains('good');
+        const d = e2.closest('.in-cap') ? dist(22, 46) : dist(20, 18);
+        const passed = clamp((R - d) / 6 + .5);
+        e2.style.opacity = op(seg(t, .45, .8) * (isGood ? passed : 1 - passed) * (1 - g2.g));
+        e2.style.transform = g2.tr;
+      }
+    }
+
+    // 1 · what goes wrong drops in; 2 · each line flips as the wave reaches it
+    items.forEach((li, i) => {
+      const t0 = .48 + i * .36, p = seg(t, t0, t0 + .42);
+      const y = 23.1 + i * 14.76; // % of the stage height
+      const drop = E.outBack(p, 1.9), tilt = (1 - E.outC(p)) * (i % 2 ? 5 : -6);
+      const flip = E.ioC(clamp((R - dist(itemX, y)) / 9 + .5));
+      const g = gather(.03 * i, itemX, y);
+      li.style.opacity = op(p * 2.5 * (1 - g.g));
+      li.style.transform = `${g.tr} translateY(${px((1 - drop) * -7 * u)}) rotate(${tilt.toFixed(2)}deg)`;
+      const [bad, good] = [li.firstElementChild as HTMLElement, li.lastElementChild as HTMLElement];
+      bad.style.transform = `perspective(${px(60 * u)}) rotateX(${(-Math.min(flip, .5) * 180).toFixed(2)}deg)`;
+      bad.style.visibility = flip < .5 ? 'visible' : 'hidden';
+      good.style.transform = `perspective(${px(60 * u)}) rotateX(${((1 - Math.max(flip, .5)) * 180).toFixed(2)}deg) scale(${(1 + .07 * Math.sin(seg(flip, .5, 1) * Math.PI)).toFixed(4)})`;
+      good.style.visibility = flip >= .5 ? 'visible' : 'hidden';
+    });
+    // the picture shudders a little while things land in the storm
+    {
+      const k = Math.floor((t - .48) / .36), since = t - (.48 + k * .36 + .3);
+      const sh = t > .78 && t < WAVE0 && since > 0 ? Math.exp(-since * 16) * Math.sin(since * 70) * .22 * u : 0;
+      lay.style.transform = `translate(${px(sh)},${px(-sh * .6)})`;
+    }
+
+    // 3 · "Spar mit uns!"
+    {
+      const out = E.inQd(seg(t, 6.05, 6.6));
+      say.style.transform = `translate(-50%,-50%) scale(${(lerp(1, 1.04, seg(t, 5.1, 6.05)) * lerp(1, 1.5, out)).toFixed(4)})`;
+      say.style.opacity = op(1 - seg(t, 6.05, 6.45));
+      say.style.visibility = t >= BURST - .1 ? 'visible' : 'hidden';
+      sayLetters.forEach((l, i) => {
+        const sec = l.parentElement?.classList.contains('b');
+        const t0 = (sec ? BURST + .16 : BURST) + (i % 9) * .03, p = seg(t, t0, t0 + .5), e = E.outBack(p, 1.6);
+        l.style.transform = `translateY(${px((1 - E.outX(p)) * 5 * u)}) scale(${lerp(.6, 1, e).toFixed(4)})`;
+        l.style.opacity = op(p * 3);
+      });
+    }
+
+    // 4 · the sun opens onto the price slide
+    {
+      const o = E.ioC(seg(t, 6.05, 6.8));
+      const RR = o * Math.hypot(W, H) * .78;
+      const st = r.style as MaskStyle;
+      const mask = o > 0 ? `radial-gradient(circle at ${px(cx)} ${px(cy)},transparent ${px(Math.max(0, RR - 1))},#000 ${px(RR + 1)})` : '';
+      st.webkitMaskImage = mask; st.maskImage = mask;
+      ring.style.opacity = op(Math.sin(seg(t, 6.05, 6.8) * Math.PI) ** .7);
+      ring.style.width = ring.style.height = px(2 * RR);
+      ring.style.transform = `translate(${px(cx - RR)},${px(cy - RR)})`;
+      const part = (e2: HTMLElement | null, t0: number, d: number, dy: number) => {
+        if (!e2) return;
+        const p = E.outC(seg(t, t0, t0 + d));
+        e2.style.opacity = op(seg(t, t0, t0 + d * .6));
+        e2.style.transform = `translateY(${px((1 - p) * dy * u)})`;
+      };
+      part(left, 6.15, .45, 1.6);
+      part(card, 6.22, .5, 2.4);
+      part(foot, 6.5, .4, 1);
+      rows.forEach((row, k) => {
+        const t0 = 6.36 + k * .085, p = E.outBack(seg(t, t0, t0 + .34), 1.5);
+        row.style.opacity = op(seg(t, t0, t0 + .16));
+        row.style.transform = `translateX(${px((1 - p) * -2.2 * u)})`;
+      });
+      if (big) {
+        const p = seg(t, 6.62, 7);
+        big.style.transformOrigin = '0 80%';
+        big.style.transform = `scale(${lerp(.82, 1, E.outBack(p, 2.4)).toFixed(4)})`;
+        big.style.opacity = op(p * 2.5);
+      }
+    }
+  };
+
+  const end = () => {
+    r.classList.remove('on');
+    const st = r.style as MaskStyle; st.webkitMaskImage = ''; st.maskImage = '';
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
+    for (const e2 of [card, left, big, foot, ...rows]) if (e2) { e2.style.opacity = ''; e2.style.transform = ''; e2.style.transformOrigin = ''; }
+    document.body.classList.remove('intro');
+    done();
+  };
+  run(INTRO_SECONDS, render, end);
+}

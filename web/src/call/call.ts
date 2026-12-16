@@ -440,6 +440,8 @@ function present(slide: number, mode: Mode, how: 'step' | 'jump'): void {
   const i = Math.max(0, Math.min(A.N - 1, slide | 0));
   // A host gets this only when it adopts the call's state (after a reload); see engine on_joined.
   if (ROLE === 'guest' && pendingEnter) { pendingEnter = false; enterCallGuest(i, mode); return; }
+  // The presenter skipped the animation into the price slide (deviation 29): skip it here too.
+  if (how === 'jump' && mode === 'deck' && A.introRunning() && i === A.S.at) { A.skipIntro(); return; }
   pend = { i, mode, how: how === 'jump' ? 'jump' : '' };
   tryApply();
 }

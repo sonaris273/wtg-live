@@ -3,7 +3,7 @@ import { plateReady } from './logo';
 import { logoTransition } from './logo-transition';
 import { toDeck, toF2F } from './f2f';
 import { closePanels, fullscreen } from './panels';
-import { go, N, playVideos, setSlide, slides, ui } from './stage';
+import { go, introRunning, N, playVideos, setSlide, skipIntro, slides, ui } from './stage';
 import { el, hooks, idle, S } from './state';
 import { toast } from './toast';
 import { $, $$, esc, RM, store } from './util';
@@ -31,5 +31,5 @@ export function start(): void {
   setTimeout(() => $$<HTMLImageElement>('img', el.stage).forEach(img => { if (img.decode) img.decode().catch(() => {}); }), 1200);
 }
 
-export const A = { S, N, $, $$, esc, store, toast, ui, go, toF2F, toDeck, setSlide, logoTransition, playVideos, fullscreen, closePanels, hooks, deckEl, f2f, world, slides, RM };
+export const A = { S, N, $, $$, esc, store, toast, ui, go, introRunning, skipIntro, toF2F, toDeck, setSlide, logoTransition, playVideos, fullscreen, closePanels, hooks, deckEl, f2f, world, slides, RM };
 export type AppApi = typeof A;

@@ -17,7 +17,7 @@ Die Verkaufspräsentation von Work and Travel Guide mit eingebautem Videocall, n
 |---|---|
 | `README.md` | Überblick, Schnellstart, alle Prüfbefehle |
 | `docs/OPERATIONS.md` | Server aufsetzen, aktualisieren, überwachen, Fehler suchen |
-| `docs/SPEC.md` | Aufbau und alle Entscheidungen (Abweichungen 1–28) |
+| `docs/SPEC.md` | Aufbau und alle Entscheidungen (Abweichungen 1–29) |
 | `docs/PROTOCOL.md` | Nachrichten zwischen Browser und Server |
 | `docs/STATUS.md` | Was geprüft ist und was nicht, mit Befehlen und Ergebnissen |
 | `docs/MANUAL_TESTS.md` | Liste für Tests von Hand (Browser, Geräte, Netze) |
@@ -65,6 +65,10 @@ In der Entwicklungsumgebung gab es kein Docker. Rechnet beim ersten Aufsetzen mi
 
 ## Bekannte Grenzen
 
+- Die Animation vor der Preisfolie (Abweichung 29) zitiert feste Sätze und Zahlen der eingebauten Folien
+  (`intro` in `web/src/i18n/de.ts`). Ändert ihr diese Folien, ändert die Texte dort mit. In Safari und auf
+  Handys ist sie noch nicht getestet.
+
 - Admin-Bereich: neue Folien sind Bilder (PNG, JPEG, WebP). Video und PDF lassen sich dort nicht hochladen.
 - Wie viele Calls ein Server gleichzeitig schafft, ist nicht gemessen (`docs/OPERATIONS.md`, Abschnitt 1).
 - Auf vollen Folien können bei minimierter Leiste das eigene Bild und der Kundenkreis den Anfang der
@@ -74,7 +78,8 @@ In der Entwicklungsumgebung gab es kein Docker. Rechnet beim ersten Aufsetzen mi
 
 ## Prüfstand dieses Pakets
 
-Am 15.12.2026 auf genau diesem Stand gelaufen (Entwicklungsumgebung: Linux, Chromium, Testkamera):
+Am 15.12.2026 gelaufen, auf dem Stand vor der Animation zur Preisfolie (Entwicklungsumgebung: Linux, Chromium,
+Testkamera):
 
 | Prüfung | Ergebnis |
 |---|---|
@@ -84,6 +89,10 @@ Am 15.12.2026 auf genau diesem Stand gelaufen (Entwicklungsumgebung: Linux, Chro
 | `cd web && npm run build` | gebaut, Größen im Rahmen |
 | `cd web && npm test` (Preisformel) | 5 von 5 |
 | `cd e2e && npm test` (Browser-Tests, komplett) | 47 von 47 |
+
+Am 16.12.2026 kam die Animation vor der Preisfolie dazu. Danach gelaufen: ihre 4 neuen Tests und die
+betroffenen Gruppen (zusammen 21 von 21), `npm test` 5 von 5. Der komplette Browser-Lauf wurde danach nicht
+wiederholt.
 
 Zwei der Browser-Tests messen Zeiten (Verzögerung des Rauschfilters, 1080p) und sind auf einer ausgelasteten
 Maschine schon einmal durchgefallen; einzeln wiederholt liefen sie durch. Details in `docs/STATUS.md`.

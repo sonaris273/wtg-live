@@ -208,6 +208,26 @@ export const de = {
     relay: 'Umweg',
     grade: { good: 'gut', ok: 'okay', weak: 'schwach' } as Record<string, string>,
   },
+  // The animation that leads into the price slide (deviation 29, ../ui/price-intro.ts). Every phrase and
+  // figure is one the customer has seen on the built-in slides (4, 5, 6, 7, 13, 14, 15); nothing new is claimed.
+  intro: {
+    without: 'Ohne Guide',
+    withUs: 'Mit Work & Travel Guide',
+    costLabel: 'Was Warten dich kostet',
+    gainLabel: 'Was du stattdessen gewinnst',
+    costCap: 'Ausgaben ohne Einkommen',
+    gainCap: 'auf dem Konto, während andere noch suchen',
+    week: (n: number) => `W${n}`,
+    pairs: [
+      { bad: 'Falsches Kreuz im Antrag', amt: '−400 €', good: 'Antrag gemeinsam ausgefüllt' },
+      { bad: '6–8 Wochen Jobsuche', amt: '', good: 'Bei uns: zwei Wochen' },
+      { bad: '45 % Steuerabzug', amt: '', good: 'Nur 15 % Steuern' },
+      { bad: 'Überfordert von der Vorbereitung', amt: '', good: 'Ein System, das für dich arbeitet' },
+      { bad: 'Kaum Hilfe vor Ort', amt: '', good: 'Guide, Jax & Anwälte vor Ort' },
+    ],
+    say1: 'Spar',
+    say2: 'mit uns!',
+  },
   // The seller's offer panel (only on the presenter's page) and the live price slide (slide 16).
   // Labels as on the IT team's page "Angebot erstellen".
   offer: {

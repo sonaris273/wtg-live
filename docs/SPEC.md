@@ -1097,3 +1097,23 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     picture can lie on the slide's bottom-left corner when the window has no room below or above the slide
     (with the panel minimised at 1440x900 they cover the start of slide 16's footer line, not the card or
     the rows).
+
+29. **An animation leads into the price slide** (owner's request, 2026-12-16; extends 26). One step forward
+    onto the price slide (`kind: 'price'`) plays about 7 s first (`web/src/ui/price-intro.ts`, texts in
+    i18n `intro`): the coast of Face to Face in a storm ("Ohne Guide": rain, what can go wrong drops in,
+    six weeks of −500 € tick a counter down to −3.000 €), then the brand's sun rises on the horizon and
+    a wave of light rolls out from it; where it passes the storm becomes the sunset, every line flips to
+    its counterpart and the counter rolls through zero to +3.000 €; everything gathers in the sun, a burst
+    of sparks, "Spar mit uns!"; the sun opens onto the price slide, whose card and rows come in, the
+    monthly price last. *Words and figures* are the built-in slides' own (4: wrong cross, −400 €; 5 and 6:
+    6–8 weeks against two weeks; 7 and 15: 45 % against 15 % tax; 13: the weeks and ±3.000 €; 14: the
+    pairs of the two lists); nothing new is claimed. An edited deck keeps these texts: if the slides they
+    quote are changed, change `intro` in `web/src/i18n/de.ts` too.
+    *How:* one deterministic timeline like the logo transition (seekable, the same on every screen), DOM
+    with transforms and opacity, one clip-path circle, one radial mask, one canvas for rain and sparks
+    (computed from the time, seeded); no CSS transitions. *When:* only one step forward from the slide
+    before; not backwards, not on a jump (overview, number keys, hash), not with reduced motion.
+    *Skip:* any paging or a click on the slide ends it at once on the price slide (the key press does not
+    page on); the presenter then sends the price slide as a jump and guests skip too. *In a call:* guests
+    start it from the same `present` step (no new message); the video circles are faint while it plays.
+
