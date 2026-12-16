@@ -18,10 +18,11 @@
 //    6.2 –  8.8  sunrise, the wave of light; it takes the counter back to 0 and empties the weeks
 //    8.6 – 11.2  the lines flip one by one (a second apart), and with each its two weeks of slide 13 come
 //                back: the counter +200, +1.600, +3.000 €
-//   11.0 – 13.3  the third line's card grows and three stickers are slapped onto it ("+ Anwälte" …), 0.7 s
-//                apart, each with a small impact; everything stands until 14.4
-//   14.4 – 17.0  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
-//   17.0 – 18.5  the sun opens onto the price slide, its card and rows come in, the monthly price last
+//   11.6 – 13.3  three stickers are slapped onto the third line's card ("+ Anwälte" …), 0.7 s apart, each
+//                with a small impact; they cover the card, like stickers do, and stand until 14.3
+//   14.3 – 15.4  the card shakes and throws the stickers off; its line is there again
+//   15.4 – 18.0  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
+//   18.0 – 19.5  the sun opens onto the price slide, its card and rows come in, the monthly price last
 // The sun has the middle to itself (the counter is left of it, the lines right of it); texts that share a
 // place change one after the other, never through each other.
 //
@@ -34,10 +35,10 @@ import { run } from './timeline';
 import { $, $$, clamp, E, esc, lerp, mk, seg } from './util';
 
 const T = de.intro;
-export const INTRO_SECONDS = 18.5;
+export const INTRO_SECONDS = 19.5;
 const WEEKS = 6, STEP = 500, GAIN = [-500, 700, 700, 700, 700, 700];
-/** When things happen (seconds): lines come in (a week ticks TICK after each), lightning, the wave, lines flip, stickers, leaving, burst, opening. */
-const I0 = 1.2, ID = 1.5, TICK = .22, FLASH = 5.5, WAVE0 = 6.2, WAVE1 = 8.8, F0 = 8.6, FD = 1, S0 = 11.6, SD = .7, LEAVE = 14.4, BURST = 14.9, OPEN = 17;
+/** When things happen (seconds): lines come in (a week ticks TICK after each), lightning, the wave, lines flip, stickers, the card shakes them off, leaving, burst, opening. */
+const I0 = 1.2, ID = 1.5, TICK = .22, FLASH = 5.5, WAVE0 = 6.2, WAVE1 = 8.8, F0 = 8.6, FD = 1, S0 = 11.6, SD = .7, SHAKE = 14.3, LEAVE = 15.4, BURST = 15.9, OPEN = 18;
 /** Weeks per line, and when week `k` lands (storm) and comes back (sunset): the two of a line 0.2 s apart. */
 const PER = WEEKS / T.pairs.length;
 const weekIn = (k: number) => I0 + Math.floor(k / PER) * ID + TICK + (k % PER) * .2;
@@ -51,6 +52,12 @@ const SUN = { x: 50, y: 66 };
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const CROSS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
 const MINUS = '−';
+/** One icon per sticker, for its subject: scales (lawyers), a robot (the virtual staff), a phone with a star (the app). */
+const STICKER_ICON = [
+  '<path d="M12 4v16M8 20h8M5 7h14M5 7l-2.6 6.2a2.8 2.8 0 0 0 5.2 0zM19 7l-2.6 6.2a2.8 2.8 0 0 0 5.2 0z"/>',
+  '<rect x="5" y="8.5" width="14" height="10.5" rx="3"/><path d="M12 4.5v4M9.2 13h.01M14.8 13h.01M9.5 16h5M2.8 12.5v3M21.2 12.5v3"/><circle cx="12" cy="3.6" r="1"/>',
+  '<rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M12 7.6l1.15 2.3 2.55.38-1.85 1.8.44 2.52L12 13.4l-2.29 1.2.44-2.52-1.85-1.8 2.55-.38z"/>',
+];
 const money = (v: number): string => {
   const r = Math.round(v / 50) * 50, a = Math.abs(r);
   const n = a >= 1000 ? `${Math.floor(a / 1000)}.${String(a % 1000).padStart(3, '0')}` : String(a);
@@ -98,7 +105,7 @@ function build(): HTMLElement {
       <ul class="in-list">${T.pairs.map(p => `<li>
         <span class="in-face bad"><span class="mk">${CROSS}</span><span class="tx">${esc(p.bad)}</span></span>
         <span class="in-face good"><span class="mk">${CHECK}</span><span class="tx">${esc(p.good)}</span></span></li>`).join('')}</ul>
-      <div class="in-stk">${T.plus.map((x, i) => `<span class="in-st s${i + 1}">${esc(x)}</span>`).join('')}</div>
+      <div class="in-stk">${T.plus.map((x, i) => `<span class="in-st s${i + 1}"><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true">${STICKER_ICON[i]}</svg></i><b>${esc(x)}</b></span>`).join('')}</div>
     </div>
     <h2 class="in-say"><span class="a">${letters(T.say1)}</span><span class="b">${letters(T.say2)}</span></h2>
     <div class="in-ring"></div>
@@ -356,9 +363,9 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       const flip = E.ioC(seg(t, F0 + i * FD, F0 + i * FD + .6));
       const g = leave(.03 * i);
       li.style.opacity = op(p * 2.5 * (1 - g.g));
-      // the last line's card grows downwards to carry the stickers
-      if (i === items.length - 1) li.style.height = `${lerp(7, 17, E.ioC(seg(t, S0 - .6, S0 - .1))).toFixed(3)}cqw`;
-      li.style.transform = `${g.tr} translateX(${px((1 - drop) * 7 * u)})`;
+      // in the end the last card shakes its stickers off
+      const sk = i === items.length - 1 && t > SHAKE && t < SHAKE + .8 ? Math.exp(-(t - SHAKE) * 5) * Math.sin((t - SHAKE) * 42) : 0;
+      li.style.transform = `${g.tr} translateX(${px((1 - drop) * 7 * u + sk * .5 * u)}) rotate(${(sk * 2.4).toFixed(2)}deg)`;
       const [bad, good] = [li.firstElementChild as HTMLElement, li.lastElementChild as HTMLElement];
       bad.style.transform = `perspective(${px(60 * u)}) rotateX(${(-Math.min(flip, .5) * 180).toFixed(2)}deg)`;
       bad.style.visibility = flip < .5 ? 'visible' : 'hidden';
@@ -366,15 +373,19 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       good.style.visibility = flip >= .5 ? 'visible' : 'hidden';
     });
     // 2b · the stickers on the third line's card: each is slapped on (comes down from close to the viewer,
-    // lands with a little squash), turned a few degrees like a sticker
+    // lands with a little squash), turned a few degrees like a sticker, and covers the card; when the card
+    // shakes they come off and fall.
     stickers.forEach((e, i) => {
-      const t0 = S0 + i * SD, p = seg(t, t0, t0 + .22), s = t - (t0 + .22);
-      const squash = s > 0 ? Math.exp(-s * 16) * Math.sin(s * 38) * .07 : 0;
-      const rot = ([4, -2, 1.4][i] as number) + (1 - E.outC(p)) * (i % 2 ? -9 : 9);
-      const g = leave(.05 * i + .12);
-      e.dataset.on = p >= 1 ? '1' : '';
-      e.style.opacity = op(seg(p, 0, .3) * (1 - g.g));
-      e.style.transform = `${g.tr} rotate(${rot.toFixed(2)}deg) scale(${(lerp(1.9, 1, E.inQd(p)) * (1 + squash)).toFixed(4)},${(lerp(1.9, 1, E.inQd(p)) * (1 - squash)).toFixed(4)})`;
+      const t0 = S0 + i * SD, p = seg(t, t0, t0 + .22), s2 = t - (t0 + .22);
+      const squash = s2 > 0 ? Math.exp(-s2 * 16) * Math.sin(s2 * 38) * .07 : 0;
+      const tf = SHAKE + .14 + i * .11, f = seg(t, tf, tf + .65);
+      // riding the card's shake, then falling: down with gravity, a little sideways, tumbling
+      const ride = t > SHAKE && t <= tf ? Math.exp(-(t - SHAKE) * 5) * Math.sin((t - SHAKE) * 42) : 0;
+      const rot = ([-5, 2.6, -2][i] as number) + (1 - E.outC(p)) * (i % 2 ? -9 : 9) + ride * 2.4 + (i % 2 ? -1 : 1) * 38 * f;
+      e.dataset.on = p >= 1 && t < tf ? '1' : '';
+      e.style.opacity = op(seg(p, 0, .3) * (1 - seg(f, .55, 1)));
+      e.style.transform = `translate(${px(((i - 1) * 3.4 * f + ride * .5) * u)},${px(27 * f * f * u)}) rotate(${rot.toFixed(2)}deg) ` +
+        `scale(${(lerp(1.9, 1, E.inQd(p)) * (1 + squash)).toFixed(4)},${(lerp(1.9, 1, E.inQd(p)) * (1 - squash)).toFixed(4)})`;
     });
     // the picture shudders a little as each line lands in the storm (and a touch as each sticker lands)
     {
@@ -437,7 +448,6 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
     const st = r.style as MaskStyle; st.webkitMaskImage = ''; st.maskImage = '';
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
     for (const e2 of [card, left, big, foot, ...rows]) if (e2) { e2.style.opacity = ''; e2.style.transform = ''; e2.style.transformOrigin = ''; }
-    items.forEach(li => { li.style.height = ''; });
     document.body.classList.remove('intro');
     done();
   };

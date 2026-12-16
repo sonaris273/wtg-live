@@ -97,12 +97,13 @@ IT-Team die Formel geprüft hat. Anleitung für das IT-Team: `web/src/offer/READ
 
 ## Die Animation vor der Preisfolie
 
-Wenn du von der Folie davor einen Schritt weiter auf die Preisfolie gehst, läuft zuerst 18,5 Sekunden eine
+Wenn du von der Folie davor einen Schritt weiter auf die Preisfolie gehst, läuft zuerst 19,5 Sekunden eine
 Animation: erst der Sturm „Ohne Guide“ – rechts drei Zeilen, was schiefgehen kann (Jobsuche, Visum, keine
 Hilfe), und mit jeder Zeile vergehen links zwei Wochen: −1.000 €, −2.000 €, −3.000 €. Dann geht die Sonne
 auf und stellt den Zähler auf 0. Die drei Zeilen klappen einzeln ins Gute um, und links zählt es mit hoch:
 +200 €, +1.600 €, +3.000 €, wie auf Folie 13. Auf die dritte Karte („24/7 dein Guide an deiner Seite“)
-werden danach drei Sticker geklebt: „+ Anwälte“, „+ 3 virtuelle Mitarbeiter“, „+ die beste App auf dem Markt“. Am Ende steht „Spar mit uns!“, und die Sonne öffnet sich zur Preisfolie. Dein Kunde
+werden danach drei Sticker geklatscht: „+ Anwälte“, „+ 3 virtuelle Mitarbeiter“, „+ die beste App auf dem
+Markt“. Kurz darauf schüttelt sich die Karte und wirft sie wieder ab. Am Ende steht „Spar mit uns!“, und die Sonne öffnet sich zur Preisfolie. Dein Kunde
 sieht sie gleichzeitig; die Kamerakreise sind solange ausgeblendet.
 
 - Überspringen: einfach noch einmal weiterklicken (oder auf die Folie klicken). Du landest dann direkt auf
