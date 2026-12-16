@@ -1106,8 +1106,9 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     and a wave of light rolls out from it; where it passes the storm becomes the sunset, the title
     becomes "Mit Work & Travel Guide", the counter goes back to 0 and the weeks empty; then the lines
     flip to their counterparts one by one, top to bottom, and with every line its two weeks of slide 13
-    come back (−500 and +700, then +700 and +700 …) while the counter adds them up: +200, +1.600,
-    +3.000 €; they leave, a burst of sparks out of the sun, "Spar mit uns!"; the sun opens onto the
+    come back (−500 and +700, then +700 and +700 …) while the counter adds them up line by line: +200,
+    +1.600, +3.000 € (it takes a line's two weeks together and never shows a negative figure there:
+    owner, a dip to −500 € under "Mit Work & Travel Guide" confuses); they leave, a burst of sparks out of the sun, "Spar mit uns!"; the sun opens onto the
     price slide, whose card and rows come in, the monthly price last.
     *The three lines* (owner: at most three, the ones that matter most for the sale, each something WTG
     itself does; the tax rate was taken out as "not ours"): the job search from Germany instead of 6–8

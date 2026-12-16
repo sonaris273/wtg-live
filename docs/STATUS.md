@@ -794,12 +794,16 @@ the left: now six lines for the six weeks, a week of −500 € with every line,
 in the second half the weeks of slide 13 come back with every line that flips; (5) six steps were too many
 to read: now three lines, two weeks with each (−1.000, −2.000, −3.000 €; then +200, +1.600, +3.000 €), in
 large two-line cards; (6) the tax line (45 % against 15 %) was "not something we bring": replaced by the
-visa application filled in together. The three: job search from Germany, visa application, 24/7 guide.
+visa application filled in together. The three: job search from Germany, visa application, 24/7 guide;
+(7) the pills behind the two titles were too narrow (cause: the reset `#intro p{padding:0}` outranked the
+pill's padding, so it had none) and the counter dipped to −500 € at the start of the second half: the
+pills have their padding (a test measures the room beside the text), and the counter takes a line's two
+weeks together, 0, +200, +1.600, +3.000 €, never negative there (tested every 0.05 s).
 
 Done and verified (Chromium, test camera):
 - `web/src/ui/price-intro.ts`, styles at the end of `web/src/styles/app.css`, texts `intro` in
   `web/src/i18n/de.ts`, hook in `go()` (`web/src/ui/stage.ts`), skip for guests in `web/src/call/call.ts`.
-- `e2e/intro.test.cjs`, 5 tests:
+- `e2e/intro.test.cjs`, 6 tests:
   - the story in order: three lines; with line k the counter is at −1.000·k and 2k weeks stand, no
     amounts on the lines; the wave takes the counter up to 0 (never down) and empties the weeks while
     the lines wait; then with line k flipped the counter is at +200, +1.600, +3.000 and the weeks read
@@ -812,7 +816,7 @@ Done and verified (Chromium, test camera):
   - none backwards, on a jump, with reduced motion;
   - in a call both play it (12–28 ms after the key press), both are on the price slide after 17.1 s,
     a skip reaches the guest in 11–33 ms, the video circles are hidden meanwhile.
-- `intro` 5/5 on the final state. With `spots`, `offer`, `transition`, `visual` before the title and the
+- `intro` 6/6 on the final state. With `spots`, `offer`, `transition`, `visual` before the title and the
   coupling changes: 22/22. `npm test` 5/5. JS before the call 77.8 kB gz.
 - Looked at: stills every 0.5 s and a 30 fps render (1920x1080, frames seeked on the timeline).
 

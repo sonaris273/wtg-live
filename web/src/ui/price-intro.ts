@@ -40,6 +40,8 @@ const I0 = 1.2, ID = 1.5, TICK = .22, FLASH = 5.5, WAVE0 = 6.2, WAVE1 = 8.8, F0 
 const PER = WEEKS / T.pairs.length;
 const weekIn = (k: number) => I0 + Math.floor(k / PER) * ID + TICK + (k % PER) * .2;
 const weekBack = (k: number) => F0 + Math.floor(k / PER) * FD + .25 + (k % PER) * .2;
+/** What a line's weeks add up to in the sunset (slide 13: −500 + 700, then 700 + 700 …): +200, +1.400, +1.400. */
+const LINE_GAIN = T.pairs.map((_, i) => GAIN.slice(i * PER, (i + 1) * PER).reduce((a, b) => a + b, 0));
 const RMAX = 68;
 /** The sun's place: % of the stage width, % of its height (the horizon of Face to Face). */
 const SUN = { x: 50, y: 66 };
@@ -278,14 +280,15 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
     // 2 · the wave takes the counter back to 0 and empties the weeks; then with every line that flips its
     // two weeks of slide 13 come back (−500 and +700, then +700 and +700 …) and the counter adds them up.
     const roll = E.ioC(clamp((R - dist(41, 37.3)) / (dist(8, 37.3) - dist(41, 37.3))));
+    // The counter in the sunset rises line by line and never goes below 0 (owner: a dip to −500 for the
+    // first week confuses): it takes a line's weeks together, 0, +200, +1.600, +3.000 €.
     let landed = 0, gained = 0, counting = false;
+    LINE_GAIN.forEach((v, i) => { const t0 = F0 + i * FD + .25; if (t >= t0) counting = true; gained += v * E.outC(seg(t, t0, t0 + .5)); });
     weeks.forEach((w, k) => {
       const tIn = weekIn(k), pIn = seg(t, tIn, tIn + .32);
       landed += E.outC(seg(t, tIn + .05, tIn + .3));
       const x = 8.6 + k * 5.9, cleared = clamp((R - dist(x, 59)) / 4 + .5);
       const tF = weekBack(k), pF = seg(t, tF, tF + .3);
-      if (t >= tF) counting = true;
-      gained += (GAIN[k] as number) * E.outC(pF);
       const g = leave(.02 * k);
       const txt = pF > 0 ? money(GAIN[k] as number) : cleared > .5 ? '' : money(-STEP);
       const bEl = w.lastElementChild as HTMLElement;

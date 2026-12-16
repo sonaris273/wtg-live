@@ -610,7 +610,8 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
 
 /* The title of the scene, large and in the middle at the top with room below: "Ohne Guide", which becomes
    "Mit Work & Travel Guide" when the light reaches it (one after the other, in the same place). */
-.in-badge{position:absolute;left:50%;top:4.4cqw;display:flex;align-items:center;gap:1.2cqw;height:5.4cqw;padding:0 2.8cqw 0 1.3cqw;border-radius:9cqw;
+/* `#intro` in the selector: the reset `#intro p{padding:0}` above would otherwise take the padding away. */
+#intro .in-badge{position:absolute;left:50%;top:4.4cqw;display:flex;align-items:center;gap:1.3cqw;height:5.6cqw;padding:0 3.4cqw 0 1.4cqw;border-radius:9cqw;
   box-sizing:border-box;font-weight:800;font-size:2.5cqw;letter-spacing:-.02em;white-space:nowrap;opacity:0}
 .in-badge span{display:block;flex:none;width:3.1cqw;height:3.1cqw;padding:.7cqw;border-radius:50%;box-sizing:border-box}
 .in-badge.bad{color:#f1f0f5;background:rgba(18,19,27,.6);box-shadow:inset 0 0 0 1px rgba(255,255,255,.26),0 1cqw 2.6cqw rgba(0,0,0,.4)}

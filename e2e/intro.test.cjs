@@ -100,6 +100,11 @@ test('the animation tells the story with the slides\' figures and ends on the pr
   s = await at(12.4);
   assert.deepStrictEqual(s.good, good); assert.deepStrictEqual(s.bad, []);
   assert.strictEqual(s.num, '+3.000 €');
+  // in the sunset the counter never goes below 0 and never back (the first week's -500 is taken with its +700)
+  const rise = [];
+  for (let t = 8.55; t <= 12.4; t += 0.05) rise.push(val((await at(t)).num));
+  assert.ok(rise.every(v => v >= 0), `never negative with WTG: ${[...new Set(rise)].join(' ')}`);
+  for (let k = 1; k < rise.length; k++) assert.ok(rise[k] >= rise[k - 1], 'only rising');
   // the call to action
   s = await at(15.3);
   assert.strictEqual(s.say, T.say1 + T.say2, 'the headline is complete');
@@ -118,6 +123,26 @@ test('the animation tells the story with the slides\' figures and ends on the pr
   assert.strictEqual(await page.evaluate(() => { const m = getComputedStyle(document.querySelector('#intro')); return m.display; }), 'none');
   assert.strictEqual(await page.evaluate(() => window.__wtgCall.state().busy), false);
   assert.deepStrictEqual(errors, []);
+  await ctx.close();
+});
+
+test('the two titles sit in pills with room on both sides of the text', { timeout: 60000 }, async () => {
+  const { ctx, page } = await open('#folie-15', { manual: true });
+  await key(page, 'ArrowRight');
+  await waitFor(() => page.evaluate(() => !!window.__wtg.cur), { what: 'animation started' });
+  for (const [t, sel] of [[3, '.in-badge.bad'], [10, '.in-badge.good']]) {
+    await page.evaluate(t => window.__wtg.seek(t), t);
+    const r = await page.evaluate(sel => {
+      const e = document.querySelector('#intro ' + sel), b = e.getBoundingClientRect();
+      const range = document.createRange(); range.selectNodeContents(e); const tx = [...range.getClientRects()].filter(x => x.width > 1);
+      const right = Math.max(...tx.map(x => x.right)), left = Math.min(...[...e.querySelectorAll('span')].map(x => x.getBoundingClientRect().left));
+      return { padRight: b.right - right, padLeft: left - b.left, h: b.height, op: Number(getComputedStyle(e).opacity) };
+    }, sel);
+    assert.ok(r.op > 0.9, `${sel} is shown at ${t} s`);
+    assert.ok(r.padRight >= r.h * 0.45, `${sel}: room right of the text (${r.padRight.toFixed(0)} px in a ${r.h.toFixed(0)} px pill)`);
+    assert.ok(r.padLeft >= r.h * 0.18, `${sel}: room left of the icon (${r.padLeft.toFixed(0)} px)`);
+  }
+  await page.evaluate(() => window.__wtg.finish());
   await ctx.close();
 });
 
