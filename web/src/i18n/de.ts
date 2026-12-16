@@ -226,8 +226,13 @@ export const de = {
       // No amounts on the lines themselves (the slides give none per line).
       { bad: '6–8 Wochen Jobsuche nach der Landung', good: 'Jobsuche schon aus Deutschland heraus' },
       { bad: 'Ein falsches Kreuz im Visum kostet Monate', good: 'Deinen Visumsantrag füllen wir mit dir aus' },
-      { bad: 'Kaum Hilfe, wenn etwas schiefgeht', good: '24/7 dein Guide an deiner Seite' },
+      // The line break keeps the right part of this card free: the stickers below are stuck onto it.
+      { bad: 'Kaum Hilfe, wenn etwas schiefgeht', good: '24/7 dein Guide\nan deiner Seite' },
     ],
+    // Stickers slapped onto the third line's card once it has flipped (owner's wording; the card grows for them). Lawyers: slides 9 and 14;
+    // the three virtual staff are the AI helpers Banjo, Irwin and Koa of slide 6; "the best app on the
+    // market" is the owner's claim and wording ("App", not "Software"), it is on no slide.
+    plus: ['+ Anwälte', '+ 3 virtuelle Mitarbeiter', '+ die beste App auf dem Markt'],
     say1: 'Spar',
     say2: 'mit uns!',
   },

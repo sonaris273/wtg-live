@@ -640,19 +640,29 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
 .in-wk.off{box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
 .in-wk.up small{color:#e9e2f4}
 
-.in-list{position:absolute;left:58.5cqw;top:13.2cqw;width:37.5cqw}
-.in-list li{position:relative;height:8.8cqw;margin-bottom:2.1cqw;opacity:0}
-.in-face{position:absolute;inset:0;display:flex;align-items:center;gap:1.6cqw;padding:0 2cqw 0 1.7cqw;border-radius:1.6cqw;box-sizing:border-box;
+.in-list{position:absolute;left:58.5cqw;top:11.6cqw;width:37.5cqw}
+.in-list li{position:relative;height:7cqw;margin-bottom:1.4cqw;opacity:0}
+.in-face{position:absolute;inset:0;display:flex;align-items:flex-start;gap:1.6cqw;padding:1cqw 2cqw 0 1.7cqw;border-radius:1.6cqw;box-sizing:border-box;
   -webkit-backface-visibility:hidden;backface-visibility:hidden}
-.in-face .mk{flex:none;width:3.8cqw;height:3.8cqw;padding:.9cqw;border-radius:50%;box-sizing:border-box}
-.in-face .tx{font-size:2.35cqw;line-height:1.18;font-weight:700;letter-spacing:-.02em}
+.in-face .mk{flex:none;width:3.5cqw;height:3.5cqw;margin-top:.75cqw;padding:.82cqw;border-radius:50%;box-sizing:border-box}
+.in-face .tx{font-size:2.15cqw;line-height:1.16;font-weight:700;letter-spacing:-.02em;white-space:pre-line}
 .in-face.bad{background:rgba(20,21,30,.55);box-shadow:inset 0 0 0 1px rgba(255,255,255,.16),0 1cqw 2.4cqw rgba(0,0,0,.35);color:#d8d6e2}
 .in-face.bad .mk{background:rgba(255,95,82,.2);color:#ff6a5e}
 .in-face.bad .tx{text-decoration:line-through;text-decoration-color:rgba(255,106,94,.9);text-decoration-thickness:.18cqw}
 .in-face.good{background:#fffaf2;box-shadow:0 1.2cqw 3cqw rgba(20,6,40,.4),0 0 2.4cqw rgba(255,200,120,.35),inset 0 0 0 1px rgba(255,190,110,.5);color:#1d1035;visibility:hidden}
 .in-face.good .mk{background:#1f9d57;color:#fff}
 .in-face.good .tx{font-weight:800}
-
+/* The stickers on the third line's card (owner: stuck onto "24/7 dein Guide an deiner Seite", small): die-cut
+   labels with a white edge, a few degrees askew. `.in-stk` is the grown card's box; one sticker sits beside
+   the text and hangs over the right edge, two lie below the text, the last hangs over the bottom edge. */
+.in-stk{position:absolute;left:58.5cqw;top:28.4cqw;width:37.5cqw;height:17cqw;pointer-events:none}
+.in-st{position:absolute;display:block;box-sizing:border-box;height:4.1cqw;padding:0 1.5cqw;border:.34cqw solid #fff;border-radius:1.15cqw;line-height:3.42cqw;
+  font-weight:800;font-size:1.8cqw;letter-spacing:-.015em;white-space:nowrap;opacity:0;transform-origin:50% 50%;overflow:hidden;
+  box-shadow:0 .9cqw 2.2cqw rgba(16,4,34,.5),0 .15cqw .3cqw rgba(16,4,34,.35)}
+.in-st::after{content:"";position:absolute;inset:0 0 52% 0;background:linear-gradient(180deg,rgba(255,255,255,.3),rgba(255,255,255,0))}
+.in-st.s1{right:-1cqw;top:1.6cqw;background:#ffd35c;color:#1d1035}
+.in-st.s2{left:1.7cqw;top:7.9cqw;background:linear-gradient(90deg,#fc7465,#ff9a3c);color:#fff}
+.in-st.s3{left:4.2cqw;top:13.5cqw;background:linear-gradient(90deg,#2b1a78,#5a2a9a);color:#fff}
 .in-rays{position:absolute;left:50%;top:66%;width:120cqw;height:120cqw;border-radius:50%;
   background:repeating-conic-gradient(from 0deg,rgba(255,226,150,0) 0deg,rgba(255,232,170,.42) 1.6deg,rgba(255,226,150,0) 4deg,rgba(255,226,150,0) 11.25deg,rgba(255,214,140,.2) 13deg,rgba(255,226,150,0) 15deg,rgba(255,226,150,0) 22.5deg);
   -webkit-mask-image:radial-gradient(circle,rgba(0,0,0,.9) 8%,rgba(0,0,0,.35) 30%,transparent 60%);mask-image:radial-gradient(circle,rgba(0,0,0,.9) 8%,rgba(0,0,0,.35) 30%,transparent 60%)}

@@ -17,9 +17,11 @@
 //    5.5 –  6.2  one sheet of lightning, it stands
 //    6.2 –  8.8  sunrise, the wave of light; it takes the counter back to 0 and empties the weeks
 //    8.6 – 11.2  the lines flip one by one (a second apart), and with each its two weeks of slide 13 come
-//                back: the counter +200, +1.600, +3.000 €; they stand until 12.6
-//   12.6 – 15.5  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
-//   15.5 – 17.0  the sun opens onto the price slide, its card and rows come in, the monthly price last
+//                back: the counter +200, +1.600, +3.000 €
+//   11.0 – 13.3  the third line's card grows and three stickers are slapped onto it ("+ Anwälte" …), 0.7 s
+//                apart, each with a small impact; everything stands until 14.4
+//   14.4 – 17.0  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
+//   17.0 – 18.5  the sun opens onto the price slide, its card and rows come in, the monthly price last
 // The sun has the middle to itself (the counter is left of it, the lines right of it); texts that share a
 // place change one after the other, never through each other.
 //
@@ -32,10 +34,10 @@ import { run } from './timeline';
 import { $, $$, clamp, E, esc, lerp, mk, seg } from './util';
 
 const T = de.intro;
-export const INTRO_SECONDS = 17;
+export const INTRO_SECONDS = 18.5;
 const WEEKS = 6, STEP = 500, GAIN = [-500, 700, 700, 700, 700, 700];
-/** When things happen (seconds): lines come in (a week ticks TICK after each), lightning, the wave, lines flip, leaving, burst, opening. */
-const I0 = 1.2, ID = 1.5, TICK = .22, FLASH = 5.5, WAVE0 = 6.2, WAVE1 = 8.8, F0 = 8.6, FD = 1, LEAVE = 12.6, BURST = 13.1, OPEN = 15.5;
+/** When things happen (seconds): lines come in (a week ticks TICK after each), lightning, the wave, lines flip, stickers, leaving, burst, opening. */
+const I0 = 1.2, ID = 1.5, TICK = .22, FLASH = 5.5, WAVE0 = 6.2, WAVE1 = 8.8, F0 = 8.6, FD = 1, S0 = 11.6, SD = .7, LEAVE = 14.4, BURST = 14.9, OPEN = 17;
 /** Weeks per line, and when week `k` lands (storm) and comes back (sunset): the two of a line 0.2 s apart. */
 const PER = WEEKS / T.pairs.length;
 const weekIn = (k: number) => I0 + Math.floor(k / PER) * ID + TICK + (k % PER) * .2;
@@ -96,6 +98,7 @@ function build(): HTMLElement {
       <ul class="in-list">${T.pairs.map(p => `<li>
         <span class="in-face bad"><span class="mk">${CROSS}</span><span class="tx">${esc(p.bad)}</span></span>
         <span class="in-face good"><span class="mk">${CHECK}</span><span class="tx">${esc(p.good)}</span></span></li>`).join('')}</ul>
+      <div class="in-stk">${T.plus.map((x, i) => `<span class="in-st s${i + 1}">${esc(x)}</span>`).join('')}</div>
     </div>
     <h2 class="in-say"><span class="a">${letters(T.say1)}</span><span class="b">${letters(T.say2)}</span></h2>
     <div class="in-ring"></div>
@@ -110,6 +113,7 @@ interface Ember { k: number; x: number; y: number; vx: number; vy: number; r: nu
 interface Front { a: number; o: number; l: number; ph: number; c: string }
 interface Mote { x: number; y: number; v: number; ph: number; r: number; a: number }
 interface Spark { vx: number; vy: number; k: number; life: number; d: number; w: number; c: string }
+interface Slap { i: number; a: number; v: number; l: number; c: string }
 const FX = (() => {
   let seed = 4711;
   const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
@@ -123,6 +127,8 @@ const FX = (() => {
     })),
     front: Array.from({ length: 150 }, (): Front => ({ a: rnd() * Math.PI * 2, o: -1.6 + rnd() * 4.4, l: .5 + rnd() * 1.7, ph: rnd() * 6.28, c: pick(gold) })),
     motes: Array.from({ length: 80 }, (): Mote => ({ x: rnd() * 100, y: rnd() * 66, v: .6 + rnd() * 1.6, ph: rnd() * 6.28, r: .08 + rnd() * .2, a: .25 + rnd() * .55 })),
+    // the little impact when a sticker lands: sparks flying out sideways from under it
+    slaps: Array.from({ length: 3 * 22 }, (_, n): Slap => ({ i: n % 3, a: (rnd() < .5 ? 0 : Math.PI) + (rnd() - .5) * 1.5, v: 9 + rnd() * 16, l: .5 + rnd() * 1.1, c: pick(gold) })),
     burst: Array.from({ length: 190 }, (): Spark => {
       const a = -Math.PI * rnd(), sp = 22 + rnd() * 62;
       return { vx: Math.cos(a) * sp, vy: Math.sin(a) * sp * .8, k: 1.7 + rnd() * 1.5, life: .8 + rnd() * 1.1, d: rnd() * .12, w: .12 + rnd() * .24, c: pick(gold) };
@@ -146,7 +152,9 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
   const scenes = $$('.in-scene', r), clouds = $$('.in-cl', r), flash = q('.in-flash');
   const badgeBad = q('.in-badge.bad'), badgeGood = q('.in-badge.good');
   const num = q('.in-num b'), numWrap = q('.in-num'), weeks = $$('.in-wk', r);
-  const items = $$('.in-list li', r);
+  const items = $$('.in-list li', r), stickers = $$('.in-st', r);
+  /** Where each sticker lies (its centre and width in px of the stage), for the sparks of its impact. */
+  let stick: { x: number; y: number; w: number }[] = [];
   const pairs = $$<HTMLElement>('.in-count span.bad, .in-count span.good', r);
   const sun = q('.in-sun'), halo = q('.in-halo'), rays = q('.in-rays'), refl = q('.in-refl'), isle = q('.in-isle');
   const birds = $$<SVGElement>('.in-bird', r);
@@ -163,6 +171,11 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
 
   document.body.classList.add('intro');
   r.classList.add('on');
+  // measured now that the animation is laid out
+  stick = stickers.map(e => {
+    const box = e.parentElement as HTMLElement;
+    return { x: box.offsetLeft + e.offsetLeft + e.offsetWidth / 2, y: box.offsetTop + e.offsetTop + e.offsetHeight / 2, w: e.offsetWidth };
+  });
   const cx = SUN.x * u, cy = SUN.y / 100 * H;
   /** Distance of a point (% of the width, % of the height) from the sun, in % of the width. */
   const dist = (x: number, y: number) => Math.hypot(x - SUN.x, (y - SUN.y) / 100 * H / u);
@@ -206,6 +219,18 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       if (dist(x, y) > R) continue;
       ctx.globalAlpha = p.a * air * (.6 + .4 * Math.sin(t * 3 + p.ph)); ctx.fillStyle = '#ffe9a8';
       ctx.beginPath(); ctx.arc(x * u, y / 100 * H, p.r * u, 0, 6.2832); ctx.fill();
+    }
+    // a sticker lands: sparks fly out from under it
+    for (const p of FX.slaps) {
+      const s = t - (S0 + p.i * SD + .2);
+      if (s <= 0 || s >= .4) continue;
+      const c0 = stick[p.i];
+      if (!c0) continue;
+      const e = 1 - Math.exp(-6 * s);
+      const ox = c0.x + Math.cos(p.a) * c0.w / 2, d = p.v * e / 6 * u;
+      const x1 = ox + Math.cos(p.a) * d, y1 = c0.y + Math.sin(p.a) * d * .5;
+      ctx.globalAlpha = (1 - s / .4) ** 1.2; ctx.strokeStyle = p.c; ctx.lineWidth = Math.max(1, .13 * u);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x1 + Math.cos(p.a) * p.l * u, y1 + Math.sin(p.a) * p.l * u * .5); ctx.stroke();
     }
     // the burst out of the sun when the lines and the counter have left
     const tb = t - BURST;
@@ -331,6 +356,8 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       const flip = E.ioC(seg(t, F0 + i * FD, F0 + i * FD + .6));
       const g = leave(.03 * i);
       li.style.opacity = op(p * 2.5 * (1 - g.g));
+      // the last line's card grows downwards to carry the stickers
+      if (i === items.length - 1) li.style.height = `${lerp(7, 17, E.ioC(seg(t, S0 - .6, S0 - .1))).toFixed(3)}cqw`;
       li.style.transform = `${g.tr} translateX(${px((1 - drop) * 7 * u)})`;
       const [bad, good] = [li.firstElementChild as HTMLElement, li.lastElementChild as HTMLElement];
       bad.style.transform = `perspective(${px(60 * u)}) rotateX(${(-Math.min(flip, .5) * 180).toFixed(2)}deg)`;
@@ -338,11 +365,24 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       good.style.transform = `perspective(${px(60 * u)}) rotateX(${((1 - Math.max(flip, .5)) * 180).toFixed(2)}deg) scale(${(1 + .07 * Math.sin(seg(flip, .5, 1) * Math.PI)).toFixed(4)})`;
       good.style.visibility = flip >= .5 ? 'visible' : 'hidden';
     });
-    // the picture shudders a little as each line lands in the storm
+    // 2b · the stickers on the third line's card: each is slapped on (comes down from close to the viewer,
+    // lands with a little squash), turned a few degrees like a sticker
+    stickers.forEach((e, i) => {
+      const t0 = S0 + i * SD, p = seg(t, t0, t0 + .22), s = t - (t0 + .22);
+      const squash = s > 0 ? Math.exp(-s * 16) * Math.sin(s * 38) * .07 : 0;
+      const rot = ([4, -2, 1.4][i] as number) + (1 - E.outC(p)) * (i % 2 ? -9 : 9);
+      const g = leave(.05 * i + .12);
+      e.dataset.on = p >= 1 ? '1' : '';
+      e.style.opacity = op(seg(p, 0, .3) * (1 - g.g));
+      e.style.transform = `${g.tr} rotate(${rot.toFixed(2)}deg) scale(${(lerp(1.9, 1, E.inQd(p)) * (1 + squash)).toFixed(4)},${(lerp(1.9, 1, E.inQd(p)) * (1 - squash)).toFixed(4)})`;
+    });
+    // the picture shudders a little as each line lands in the storm (and a touch as each sticker lands)
     {
       const k = Math.min(T.pairs.length - 1, Math.floor((t - I0) / ID)), since = t - (I0 + k * ID + .36);
       const sh = t > I0 && t < WAVE0 && since > 0 ? Math.exp(-since * 14) * Math.sin(since * 60) * .22 * u : 0;
-      lay.style.transform = `translate(${px(sh)},${px(-sh * .6)})`;
+      let sl = 0;
+      for (let i = 0; i < stickers.length; i++) { const s = t - (S0 + i * SD + .22); if (s > 0 && s < .5) sl = Math.exp(-s * 18) * Math.sin(s * 80) * .16 * u; }
+      lay.style.transform = `translate(${px(sh)},${px(-sh * .6 + sl)})`;
     }
 
     // 3 · "Spar mit uns!"
@@ -397,6 +437,7 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
     const st = r.style as MaskStyle; st.webkitMaskImage = ''; st.maskImage = '';
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
     for (const e2 of [card, left, big, foot, ...rows]) if (e2) { e2.style.opacity = ''; e2.style.transform = ''; e2.style.transformOrigin = ''; }
+    items.forEach(li => { li.style.height = ''; });
     document.body.classList.remove('intro');
     done();
   };

@@ -798,12 +798,18 @@ visa application filled in together. The three: job search from Germany, visa ap
 (7) the pills behind the two titles were too narrow (cause: the reset `#intro p{padding:0}` outranked the
 pill's padding, so it had none) and the counter dipped to −500 € at the start of the second half: the
 pills have their padding (a test measures the room beside the text), and the counter takes a line's two
-weeks together, 0, +200, +1.600, +3.000 €, never negative there (tested every 0.05 s).
+weeks together, 0, +200, +1.600, +3.000 €, never negative there (tested every 0.05 s); (8) three stickers
+on "24/7 dein Guide an deiner Seite": "+ Anwälte", "+ 3 virtuelle Mitarbeiter", "+ die beste App auf dem
+Markt" (his wording, "App" not "Software"), slapped on; a first placement in rows below the card, enlarged,
+was wrong for him: they are stuck onto the card itself, small, and the card grows to carry them. The
+animation is 18.5 s now.
 
 Done and verified (Chromium, test camera):
 - `web/src/ui/price-intro.ts`, styles at the end of `web/src/styles/app.css`, texts `intro` in
   `web/src/i18n/de.ts`, hook in `go()` (`web/src/ui/stage.ts`), skip for guests in `web/src/call/call.ts`.
-- `e2e/intro.test.cjs`, 6 tests:
+- `e2e/intro.test.cjs`, 6 tests (the story test also: no sticker before the third line has flipped, then
+  one every 0.7 s, each with its centre on the third card and none over the card's text; they have left
+  before the headline; in a call both are on the price slide after 18.5 s):
   - the story in order: three lines; with line k the counter is at −1.000·k and 2k weeks stand, no
     amounts on the lines; the wave takes the counter up to 0 (never down) and empties the weeks while
     the lines wait; then with line k flipped the counter is at +200, +1.600, +3.000 and the weeks read

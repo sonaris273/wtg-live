@@ -1099,7 +1099,7 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     the rows).
 
 29. **An animation leads into the price slide** (owner's request, 2026-12-16; extends 26). One step forward
-    onto the price slide (`kind: 'price'`) plays 17 s first (`web/src/ui/price-intro.ts`, texts in i18n
+    onto the price slide (`kind: 'price'`) plays 18.5 s first (`web/src/ui/price-intro.ts`, texts in i18n
     `intro`): the coast of Face to Face in a storm, title "Ohne Guide" (rain; three lines of what can go
     wrong come in one by one, and with every line two weeks of −500 € land on the left and the counter
     falls: −1.000, −2.000, −3.000 €; one sheet of lightning), then the brand's sun rises on the horizon
@@ -1108,7 +1108,10 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
     flip to their counterparts one by one, top to bottom, and with every line its two weeks of slide 13
     come back (−500 and +700, then +700 and +700 …) while the counter adds them up line by line: +200,
     +1.600, +3.000 € (it takes a line's two weeks together and never shows a negative figure there:
-    owner, a dip to −500 € under "Mit Work & Travel Guide" confuses); they leave, a burst of sparks out of the sun, "Spar mit uns!"; the sun opens onto the
+    owner, a dip to −500 € under "Mit Work & Travel Guide" confuses); the third line's card then grows
+    and three stickers are slapped onto it, "+ Anwälte", "+ 3 virtuelle Mitarbeiter", "+ die beste App
+    auf dem Markt" (owner's wording; lawyers: slides 9 and 14; the three are the AI helpers of slide 6;
+    "the best app on the market" is the owner's claim and on no slide); they leave, a burst of sparks out of the sun, "Spar mit uns!"; the sun opens onto the
     price slide, whose card and rows come in, the monthly price last.
     *The three lines* (owner: at most three, the ones that matter most for the sale, each something WTG
     itself does; the tax rate was taken out as "not ours"): the job search from Germany instead of 6–8

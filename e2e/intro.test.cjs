@@ -51,6 +51,7 @@ const shows = page => page.evaluate(() => {
     good: q('.in-face.good').filter(e => vis(e) && li(e) > 0.6).map(e => e.querySelector('.tx').textContent),
     weeks: q('.in-wk').filter(e => li(e) > 0.6).map(e => e.lastElementChild.textContent),
     say: q('.in-say i').filter(e => li(e) > 0.6).map(e => e.textContent).join(''),
+    stickers: q('.in-st').filter(e => li(e) > 0.6 && e.dataset.on === '1').map(e => e.textContent),
     sky: li(document.querySelector('#intro .in-sky')),
   };
 });
@@ -59,7 +60,7 @@ test('the animation tells the story with the slides\' figures and ends on the pr
   const { ctx, page, errors } = await open('#folie-15', { manual: true });
   await key(page, 'ArrowRight');
   await waitFor(() => page.evaluate(() => !!window.__wtg.cur), { what: 'animation started' });
-  assert.strictEqual(await page.evaluate(() => window.__wtg.cur.dur), 17, '17 seconds');
+  assert.strictEqual(await page.evaluate(() => window.__wtg.cur.dur), 18.5, '18.5 seconds');
   const T = de.intro, bad = T.pairs.map(p => p.bad), good = T.pairs.map(p => p.good);
   const at = async t => { await page.evaluate(t => window.__wtg.seek(t), t); return shows(page); };
   // Three lines only, and left and right belong together: with every line (1.5 s apart) its two weeks of
@@ -97,22 +98,36 @@ test('the animation tells the story with the slides\' figures and ends on the pr
     assert.deepStrictEqual(x.weeks.slice(0, n), gain.slice(0, n).map(wk));
     assert.deepStrictEqual(x.weeks.slice(n), Array(6 - n).fill(''));
   }
-  s = await at(12.4);
+  s = await at(11.5);
   assert.deepStrictEqual(s.good, good); assert.deepStrictEqual(s.bad, []);
   assert.strictEqual(s.num, '+3.000 €');
+  assert.deepStrictEqual(s.stickers, [], 'no sticker before the third line has flipped');
   // in the sunset the counter never goes below 0 and never back (the first week's -500 is taken with its +700)
   const rise = [];
-  for (let t = 8.55; t <= 12.4; t += 0.05) rise.push(val((await at(t)).num));
+  for (let t = 8.55; t <= 11.5; t += 0.05) rise.push(val((await at(t)).num));
   assert.ok(rise.every(v => v >= 0), `never negative with WTG: ${[...new Set(rise)].join(' ')}`);
   for (let k = 1; k < rise.length; k++) assert.ok(rise[k] >= rise[k - 1], 'only rising');
+  // then the three stickers are slapped onto the third line's card, one after the other (0.7 s apart)
+  for (let k = 0; k < T.plus.length; k++) assert.deepStrictEqual((await at(11.6 + k * 0.7 + 0.4)).stickers, T.plus.slice(0, k + 1), `sticker ${k + 1} has landed`);
+  s = await at(14.2);
+  assert.deepStrictEqual(s.stickers, T.plus); assert.deepStrictEqual(s.good, good); assert.strictEqual(s.num, '+3.000 €');
+  const stuck = await page.evaluate(() => {
+    const r = e => { const b = e.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const card = r(document.querySelector('#intro .in-list li:last-child')), text = r(document.querySelector('#intro .in-list li:last-child .in-face.good .tx'));
+    return [...document.querySelectorAll('#intro .in-st')].map(e => {
+      const b = r(e), cx = (b.l + b.r) / 2, cy = (b.t + b.b) / 2;
+      return { on: cx > card.l && cx < card.r && cy > card.t && cy < card.b, text: Math.min(b.r, text.r) - Math.max(b.l, text.l) > 1 && Math.min(b.b, text.b) - Math.max(b.t, text.t) > 1 };
+    });
+  });
+  assert.deepStrictEqual(stuck, Array(3).fill({ on: true, text: false }), 'every sticker is on the third card and none covers its text');
   // the call to action
-  s = await at(15.3);
+  s = await at(16.8);
   assert.strictEqual(s.say, T.say1 + T.say2, 'the headline is complete');
-  assert.deepStrictEqual([s.good, s.bad, s.weeks], [[], [], []], 'the lines and the weeks have left before the headline');
+  assert.deepStrictEqual([s.good, s.bad, s.weeks, s.stickers], [[], [], [], []], 'the lines, the weeks and the stickers have left before the headline');
   assert.ok(s.sky > 0.99, 'on the sunset');
-  for (const t of [0, 2, 3.5, 5, 6.1, 7.5, 8.55, 9.5, 10.5, 12.4, 14.5, 16, 16.6]) { await at(t); await page.screenshot({ path: path.join(OUT, `t${String(t).replace('.', '_')}.png`) }); }
+  for (const t of [0, 2, 3.5, 5, 6.1, 7.5, 8.55, 9.5, 10.5, 11.5, 12.3, 13, 14.2, 16.5, 17.5, 18.1]) { await at(t); await page.screenshot({ path: path.join(OUT, `t${String(t).replace('.', '_')}.png`) }); }
   // the price slide is underneath before the sun opens, and comes in with its rows
-  await at(15.9);
+  await at(17.4);
   assert.strictEqual(await page.evaluate(() => document.querySelector('#stage .slide.anim')?.classList.contains('price')), true);
   await page.evaluate(() => window.__wtg.finish());
   const end = await st(page);
@@ -168,17 +183,21 @@ test('nothing lies on top of anything else, at any time (every 0.1 s)', { timeou
     });
     add('.in-badge.bad', 'title "Ohne Guide"'); add('.in-badge.good', 'title "Mit Work & Travel Guide"');
     add('.in-lab span', 'label '); add('.in-num b', 'counter'); add('.in-cap span', 'caption '); add('.in-wk', 'week '); add('.in-list li', 'line ');
+    // a sticker counts once it has landed (while it comes down it is in the air above the picture)
+    document.querySelectorAll('#intro .in-st').forEach((e, i) => { if (e.dataset.on === '1' && shown(e) > 0.05) { const r = e.getBoundingClientRect(); out.push({ n: `sticker ${i + 1}`, l: r.left - st.left, t: r.top - st.top, r: r.right - st.left, b: r.bottom - st.top }); } });
     if (getComputedStyle(document.querySelector('#intro .in-say')).visibility !== 'hidden') add('.in-say span', 'headline ');
     // scenery only where the light already is (the sunset is clipped to the circle)
     if (lit > st.width * 0.12) { add('.in-sun', 'sun'); add('.in-isle > svg', 'island'); add('.in-bird', 'bird '); }
     return out;
   });
   const hits = [];
-  for (let t = 0; t <= 15.5 + 1e-9; t += 0.1) {
+  for (let t = 0; t <= 17 + 1e-9; t += 0.1) {
     await page.evaluate(t => window.__wtg.seek(t), t);
     const b = await boxes();
     for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
       const x = b[i], y = b[j];
+      // the stickers are stuck onto the third line's card on purpose (that they do not cover its text is tested above)
+      if ((x.n.startsWith('sticker') && y.n === 'line 3') || (y.n.startsWith('sticker') && x.n === 'line 3')) continue;
       const w = Math.min(x.r, y.r) - Math.max(x.l, y.l), h = Math.min(x.b, y.b) - Math.max(x.t, y.t);
       if (w > 2 && h > 2) hits.push(`${t.toFixed(1)} s: ${x.n} and ${y.n} (${w.toFixed(0)} x ${h.toFixed(0)} px)`);
     }
@@ -254,10 +273,10 @@ test('in a call the guest sees it at the same time, skips with the presenter, an
     const tBoth = Date.now() - t0;
     // the video circles step back while it plays
     await waitFor(async () => Number(await guest.page.evaluate(() => getComputedStyle(document.querySelector('#people')).opacity)) < 0.05, { timeout: 2000, what: 'the video circles are away during the animation' });
-    await waitFor(async () => { const h = await st(host.page), g = await st(guest.page); return !h.intro && !g.intro && h.i === PRICE && g.i === PRICE; }, { timeout: 21000, what: 'both on the price slide after it' });
+    await waitFor(async () => { const h = await st(host.page), g = await st(guest.page); return !h.intro && !g.intro && h.i === PRICE && g.i === PRICE; }, { timeout: 24000, what: 'both on the price slide after it' });
     const total = Date.now() - t0;
     console.log(`  both play it ${tBoth} ms after the key press; both on the price slide after ${total} ms`);
-    assert.ok(total >= 16500 && total <= 19500, `about 17 s (${total} ms)`);
+    assert.ok(total >= 18000 && total <= 21000, `about 18.5 s (${total} ms)`);
     // skipped by the presenter
     await key(host.page, 'ArrowLeft');
     await waitFor(async () => { const s = await C.inSync(host, [guest]); return s.i === PRICE - 1; }, { what: 'both back on slide 15' });
