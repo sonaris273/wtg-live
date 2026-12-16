@@ -219,11 +219,14 @@ export const de = {
     gainCap: 'auf dem Konto, während andere noch suchen',
     week: (n: number) => `W${n}`,
     pairs: [
-      { bad: 'Falsches Kreuz im Antrag', amt: '−400 €', good: 'Antrag gemeinsam ausgefüllt' },
-      { bad: '6–8 Wochen Jobsuche', amt: '', good: 'Bei uns: zwei Wochen' },
-      { bad: '45 % Steuerabzug', amt: '', good: 'Nur 15 % Steuern' },
-      { bad: 'Überfordert von der Vorbereitung', amt: '', good: 'Ein System, das für dich arbeitet' },
-      { bad: 'Kaum Hilfe vor Ort', amt: '', good: 'Guide, Jax & Anwälte vor Ort' },
+      // Six lines for the six weeks of slide 13: with every line a week goes by on the left. No amounts on
+      // the lines themselves (the slides give none per line).
+      { bad: 'Falsches Kreuz im Antrag', good: 'Antrag gemeinsam ausgefüllt' },
+      { bad: '6–8 Wochen Jobsuche', good: 'Bei uns: zwei Wochen' },
+      { bad: '45 % Steuerabzug', good: 'Nur 15 % Steuern' },
+      { bad: 'Überfordert von der Vorbereitung', good: 'Ein System, das für dich arbeitet' },
+      { bad: 'Kein Überblick über Kosten', good: 'Kosten klar, bevor du buchst' },
+      { bad: 'Kaum Hilfe vor Ort', good: 'Guide, Jax & Anwälte vor Ort' },
     ],
     say1: 'Spar',
     say2: 'mit uns!',

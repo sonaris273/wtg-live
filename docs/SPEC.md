@@ -1100,18 +1100,22 @@ Recorded during implementation (rule: small, with a reason, nothing dropped sile
 
 29. **An animation leads into the price slide** (owner's request, 2026-12-16; extends 26). One step forward
     onto the price slide (`kind: 'price'`) plays 17 s first (`web/src/ui/price-intro.ts`, texts in i18n
-    `intro`): the coast of Face to Face in a storm, title "Ohne Guide" (rain; what can go wrong comes in
-    line by line; then six weeks of −500 € tick a counter down to −3.000 €; one sheet of lightning), then
-    the brand's sun rises on the horizon and a wave of light rolls out from it; where it passes the storm
-    becomes the sunset, the title becomes "Mit Work & Travel Guide" and the counter rolls through zero to
-    +3.000 €; then the lines flip to their counterparts one by one, top to bottom; they leave, a burst of
-    sparks out of the sun, "Spar mit uns!"; the sun opens onto the price slide, whose card and rows come
-    in, the monthly price last. *Words and figures* are the built-in slides' own (4: wrong cross, −400 €;
-    5 and 6: 6–8 weeks against two weeks; 7 and 15: 45 % against 15 % tax; 13: the weeks and ±3.000 €; 14:
-    the pairs of the two lists); nothing new is claimed. An edited deck keeps these texts: if the slides
+    `intro`): the coast of Face to Face in a storm, title "Ohne Guide" (rain; six lines of what can go
+    wrong come in one by one, and with every line a week of −500 € lands on the left and the counter
+    falls, down to −3.000 €; one sheet of lightning), then the brand's sun rises on the horizon and a
+    wave of light rolls out from it; where it passes the storm becomes the sunset, the title becomes
+    "Mit Work & Travel Guide", the counter goes back to 0 and the weeks empty; then the lines flip to
+    their counterparts one by one, top to bottom, and with every line the week of slide 13 comes back
+    (−500, +700, +700 …) while the counter adds it up: −500, +200, +900 … +3.000 €; they leave, a burst
+    of sparks out of the sun, "Spar mit uns!"; the sun opens onto the price slide, whose card and rows
+    come in, the monthly price last. *Words and figures* are the built-in slides' own (4: wrong cross;
+    5 and 6: 6–8 weeks against two weeks; 7 and 15: 45 % against 15 % tax; 13: the weeks, −3.000 € and
+    +3.000 €; 14: the pairs of the two lists); nothing new is claimed. The lines carry no amounts (owner:
+    none on the right, or one that fits the left; the slides give none per line), and a line landing
+    together with a week does not say that this line costs 500 €: the boxes are labelled as weeks. An edited deck keeps these texts: if the slides
     they quote are changed, change `intro` in `web/src/i18n/de.ts` too.
     *Pace and layout* (owner: a 7 s version was far too fast to follow, and nothing may overlap): one
-    thing at a time (lines, then weeks, then the counter turns, then the lines flip), with pauses; the sun
+    thing at a time, with pauses; left and right move together (a line and its week); the sun
     has the middle to itself, the counter is left of it and the lines right of it, the title is large in
     the middle at the top; texts that share a place change one after the other; the lines and the
     counter fade out instead of moving across each other. A test checks every 0.1 s that no two of these

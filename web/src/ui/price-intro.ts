@@ -9,15 +9,16 @@
 // counterparts one by one, top to bottom.
 //
 // The pace is for reading along, one thing at a time, and nothing lies on top of anything else (the owner
-// found a 7 s version far too fast and asked for about 17 s without overlaps):
+// found a 7 s version far too fast and asked for about 17 s without overlaps). Left and right belong
+// together (owner): with every line on the right a week goes by on the left.
 //    0.0 –  1.2  the storm comes over the slide
-//    1.2 –  4.9  what can go wrong: a line every 0.8 s
-//    5.1 –  8.0  then the weeks: one every 0.5 s, the counter falls to −3.000 €
-//    8.1 –  8.6  one sheet of lightning, it stands
-//    8.6 – 11.2  sunrise, the wave of light; the counter turns (about 9.4 – 10.2)
-//   10.6 – 12.6  then the lines flip one by one, top to bottom; they stand until 13.2
-//   13.2 – 15.5  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
-//   15.5 – 17.0  the sun opens onto the price slide, its card and rows come in, the monthly price last
+//    1.2 –  6.5  what can go wrong: a line every 0.95 s, and with each line a week of −500 €: down to −3.000 €
+//    6.9 –  7.4  one sheet of lightning, it stands
+//    7.4 –  9.8  sunrise, the wave of light; it takes the counter back to 0 and empties the weeks
+//    9.5 – 12.3  the lines flip one by one, top to bottom, and with each the week of slide 13 comes back:
+//                −500, +700, +700 …, the counter −500, +200, +900 … +3.000 €; they stand until 13.1
+//   13.1 – 15.6  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
+//   15.6 – 17.0  the sun opens onto the price slide, its card and rows come in, the monthly price last
 // The sun has the middle to itself (the counter is left of it, the lines right of it); texts that share a
 // place change one after the other, never through each other.
 //
@@ -32,8 +33,8 @@ import { $, $$, clamp, E, esc, lerp, mk, seg } from './util';
 const T = de.intro;
 export const INTRO_SECONDS = 17;
 const WEEKS = 6, STEP = 500, GAIN = [-500, 700, 700, 700, 700, 700];
-/** When things happen (seconds): lines drop, weeks tick, lightning, the wave, lines flip, leaving, burst, opening. */
-const I0 = 1.2, ID = .8, W0 = 5.1, WD = .5, FLASH = 8.1, WAVE0 = 8.6, WAVE1 = 11.2, F0 = 10.6, FD = .36, LEAVE = 13.2, BURST = 13.7, OPEN = 15.5;
+/** When things happen (seconds): lines come in (a week ticks TICK after each), lightning, the wave, lines flip, leaving, burst, opening. */
+const I0 = 1.2, ID = .95, TICK = .22, FLASH = 6.9, WAVE0 = 7.4, WAVE1 = 9.8, F0 = 9.5, FD = .45, LEAVE = 13.1, BURST = 13.6, OPEN = 15.6;
 const RMAX = 68;
 /** The sun's place: % of the stage width, % of its height (the horizon of Face to Face). */
 const SUN = { x: 50, y: 66 };
@@ -86,7 +87,7 @@ function build(): HTMLElement {
         <div class="in-weeks">${Array.from({ length: WEEKS }, (_, k) => `<span class="in-wk"><small>${esc(T.week(k + 1))}</small><b></b></span>`).join('')}</div>
       </div>
       <ul class="in-list">${T.pairs.map(p => `<li>
-        <span class="in-face bad"><span class="mk">${CROSS}</span><span class="tx">${esc(p.bad)}</span>${p.amt ? `<em>${esc(p.amt)}</em>` : ''}</span>
+        <span class="in-face bad"><span class="mk">${CROSS}</span><span class="tx">${esc(p.bad)}</span></span>
         <span class="in-face good"><span class="mk">${CHECK}</span><span class="tx">${esc(p.good)}</span></span></li>`).join('')}</ul>
     </div>
     <h2 class="in-say"><span class="a">${letters(T.say1)}</span><span class="b">${letters(T.say2)}</span></h2>
@@ -173,7 +174,7 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
         ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * .2, y + len); ctx.stroke();
       }
       for (const p of FX.embers) {
-        const s = t - (W0 + .02 + p.k * WD);
+        const s = t - (I0 + TICK + .02 + p.k * ID);
         if (s <= 0 || s >= p.life) continue;
         const x = (p.x + p.vx * s) * u, y = p.y / 100 * H + (p.vy * s + 26 * s * s) * u;
         ctx.globalAlpha = (1 - s / p.life) ** 1.3 * stormA; ctx.fillStyle = p.c;
@@ -268,31 +269,37 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       badgeGood.style.transform = `translateX(-50%) ${g.tr} scale(${lerp(.75, 1, E.outBack(turned, 1.8)).toFixed(4)})`;
     }
 
-    // 1 · the weeks tick the counter down; 2 · the wave rolls it up through zero
+    // Left and right belong together. 1 · with every line a week of −500 € lands and the counter falls;
+    // 2 · the wave takes the counter back to 0 and empties the weeks; then with every line that flips the
+    // week of slide 13 comes back (−500, +700 …) and the counter adds it up to +3.000 €.
     const roll = E.ioC(clamp((R - dist(41, 37.3)) / (dist(8, 37.3) - dist(41, 37.3))));
-    let landed = 0;
+    let landed = 0, gained = 0, counting = false;
     weeks.forEach((w, k) => {
-      const t0 = W0 + k * WD, p = seg(t, t0, t0 + .32);
-      landed += E.outC(seg(t, t0 + .05, t0 + .3));
-      const x = 8.6 + k * 5.9, flip = clamp((R - dist(x, 59)) / 4 + .5);
+      const tIn = I0 + k * ID + TICK, pIn = seg(t, tIn, tIn + .32);
+      landed += E.outC(seg(t, tIn + .05, tIn + .3));
+      const x = 8.6 + k * 5.9, cleared = clamp((R - dist(x, 59)) / 4 + .5);
+      const tF = F0 + k * FD + .25, pF = seg(t, tF, tF + .3);
+      if (t >= tF) counting = true;
+      gained += (GAIN[k] as number) * E.outC(pF);
       const g = leave(.02 * k);
-      const good = flip > .5, v = good ? (GAIN[k] as number) : -STEP;
-      const txt = money(v);
+      const txt = pF > 0 ? money(GAIN[k] as number) : cleared > .5 ? '' : money(-STEP);
       const bEl = w.lastElementChild as HTMLElement;
       if (bEl.textContent !== txt) bEl.textContent = txt;
-      w.classList.toggle('up', good && v > 0);
-      const drop = E.outBack(p, 2.2), turn = Math.abs(Math.cos(flip * Math.PI));
-      w.style.opacity = op(p * 3 * (1 - g.g));
-      w.style.transform = `${g.tr} translateY(${px((1 - drop) * -3.2 * u)}) scaleY(${turn.toFixed(4)})`;
+      w.classList.toggle('up', pF > 0 && (GAIN[k] as number) > 0);
+      w.classList.toggle('off', cleared > .5 && pF <= 0);
+      const drop = E.outBack(pIn, 2.2), turn = Math.abs(Math.cos(cleared * Math.PI));
+      w.style.opacity = op(pIn * 3 * (1 - g.g));
+      w.style.transform = `${g.tr} translateY(${px((1 - drop) * -2.2 * u)}) scaleY(${turn.toFixed(4)}) scale(${(pF > 0 ? lerp(.8, 1, E.outBack(pF, 2)) : 1).toFixed(4)})`;
     });
     {
-      const value = lerp(-STEP * landed, WEEKS * STEP, roll);
-      const txt = money(roll > 0 ? value : -STEP * landed);
+      const value = counting ? gained : lerp(-STEP * landed, 0, roll);
+      const txt = money(value), shownV = Math.round(value / 50) * 50;
       if (num.textContent !== txt) num.textContent = txt;
-      numWrap.classList.toggle('up', roll > .5);
-      // a jolt each time a week lands, a swell as it turns
-      const k = Math.min(WEEKS - 1, Math.max(0, Math.floor((t - W0) / WD)));
-      const since = t - (W0 + k * WD), jolt = t >= W0 && t < WAVE0 ? Math.exp(-since * 12) * Math.sin(since * 50) : 0;
+      numWrap.classList.toggle('up', shownV > 0);
+      numWrap.classList.toggle('nil', shownV === 0);
+      // a jolt each time a week lands
+      const k = Math.min(WEEKS - 1, Math.max(0, Math.floor((t - I0 - TICK) / ID)));
+      const since = t - (I0 + TICK + k * ID), jolt = t >= I0 + TICK && t < WAVE0 ? Math.exp(-since * 12) * Math.sin(since * 50) : 0;
       const g = leave(.06);
       numWrap.style.transform = `${g.tr} translate(${px(jolt * .4 * u)},${px(Math.abs(jolt) * .3 * u)})`;
       numWrap.style.opacity = op(seg(t, .8, 1.2) * (1 - g.g));
@@ -307,7 +314,7 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       }
     }
 
-    // 1 · what goes wrong drops in, a line at a time; 2 · once the light is there the lines flip one by one, top to bottom
+    // 1 · what goes wrong comes in, a line at a time; 2 · once the light is there the lines flip one by one, top to bottom
     items.forEach((li, i) => {
       const t0 = I0 + i * ID, p = seg(t, t0, t0 + .5);
       // each line comes in from the right, in its own row (never across the line above)

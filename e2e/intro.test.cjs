@@ -62,46 +62,49 @@ test('the animation tells the story with the slides\' figures and ends on the pr
   assert.strictEqual(await page.evaluate(() => window.__wtg.cur.dur), 17, '17 seconds');
   const T = de.intro, bad = T.pairs.map(p => p.bad), good = T.pairs.map(p => p.good);
   const at = async t => { await page.evaluate(t => window.__wtg.seek(t), t); return shows(page); };
-  // first the lines, one at a time (0.8 s apart), while the counter still waits at 0
+  // Left and right belong together: with every line (0.95 s apart) a week of -500 lands and the counter falls.
+  const m = '\u2212';
+  const val = x => Number(x.replace(m, '-').replace('+', '').replace('.', '').replace(' €', ''));
+  assert.strictEqual(bad.length, 6, 'six lines for the six weeks');
   for (let k = 0; k < bad.length; k++) {
-    const x = await at(1.2 + k * 0.8 + 0.6);
-    assert.deepStrictEqual(x.bad, bad.slice(0, k + 1), `line ${k + 1} is in at ${(1.2 + k * 0.8 + 0.6).toFixed(1)} s, the next is not`);
-    assert.strictEqual(x.num, '0 €', 'the weeks have not started while the lines come');
+    const x = await at(1.2 + k * 0.95 + 0.7);
+    assert.deepStrictEqual(x.bad, bad.slice(0, k + 1), `line ${k + 1} is in, the next is not`);
+    assert.strictEqual(val(x.num), -500 * (k + 1), `with line ${k + 1} the counter is at ${-500 * (k + 1)}`);
+    assert.deepStrictEqual(x.weeks, Array(k + 1).fill(m + '500 €'), `${k + 1} week(s) of -500`);
   }
-  // the storm complete: everything that goes wrong has dropped in, six weeks of -500 make -3.000
-  let s = await at(8.4);
+  // no amounts on the lines themselves
+  assert.strictEqual(await page.evaluate(() => /[€\d]{2,}\s*€/.test([...document.querySelectorAll('#intro .in-list')].map(e => e.textContent).join(' '))), false);
+  let s = await at(7.3);
   assert.deepStrictEqual(s.bad, bad); assert.deepStrictEqual(s.good, []);
-  assert.strictEqual(s.num, '−3.000 €');
-  assert.deepStrictEqual(s.weeks, Array(6).fill('−500 €'));
-  // the count goes down week by week
-  const down = [];
-  for (const t of [5.0, 5.5, 6.0, 6.5, 7.0, 7.5, 8.0, 8.4]) down.push((await at(t)).num);
-  const val = x => Number(x.replace('−', '-').replace('+', '').replace('.', '').replace(' €', ''));
-  for (let k = 1; k < down.length; k++) assert.ok(val(down[k]) <= val(down[k - 1]), `counting down: ${down.join(', ')}`);
-  // the seam has passed: every line is its counterpart, the count is +3.000, the weeks as on slide 13
-  // the counter turns first (the lines are still what goes wrong), then the lines flip one by one, top to bottom
-  s = await at(10.45);
-  assert.strictEqual(s.num, '+3.000 €'); assert.deepStrictEqual(s.bad, bad, 'the lines wait until the counter has turned');
+  assert.strictEqual(s.num, m + '3.000 €');
+  // the wave takes the counter back to 0 (only upwards) and empties the weeks; the lines still wait
+  const up = [];
+  for (let t = 7.4; t <= 9.45; t += 0.05) up.push(val((await at(t)).num));
+  for (let k = 1; k < up.length; k++) assert.ok(up[k] >= up[k - 1], `the wave only takes the counter up: ${[...new Set(up)].join(' ')}`);
+  s = await at(9.45);
+  assert.strictEqual(s.num, '0 €'); assert.deepStrictEqual(s.bad, bad, 'the lines wait until the light is there');
+  assert.deepStrictEqual(s.weeks, Array(6).fill(''), 'the weeks are empty');
+  // then every line flips (0.45 s apart, top to bottom) and with it its week of slide 13 comes back
+  const gain = [-500, 700, 700, 700, 700, 700];
+  let sum = 0;
   for (let k = 0; k < good.length; k++) {
-    const x = await at(10.6 + k * 0.36 + 0.56);
+    sum += gain[k];
+    const x = await at(9.5 + k * 0.45 + 0.6);
     assert.deepStrictEqual(x.good, good.slice(0, k + 1), `line ${k + 1} has flipped`);
     assert.deepStrictEqual(x.bad, bad.slice(k + 1), 'the ones below it have not');
+    assert.strictEqual(val(x.num), sum, `with line ${k + 1} the counter is at ${sum}`);
+    assert.deepStrictEqual(x.weeks.slice(0, k + 1), gain.slice(0, k + 1).map(v => (v < 0 ? m : '+') + Math.abs(v) + ' €'));
+    assert.deepStrictEqual(x.weeks.slice(k + 1), Array(5 - k).fill(''));
   }
-  s = await at(13);
+  s = await at(12.9);
   assert.deepStrictEqual(s.good, good); assert.deepStrictEqual(s.bad, []);
   assert.strictEqual(s.num, '+3.000 €');
-  assert.deepStrictEqual(s.weeks, ['−500 €', '+700 €', '+700 €', '+700 €', '+700 €', '+700 €']);
-  // through zero on the way
-  const mid = [];
-  for (let t = 8.6; t <= 11.2; t += 0.05) mid.push(val((await at(t)).num));
-  assert.ok(mid.some(v => v > -3000 && v < 0) && mid.some(v => v > 0 && v < 3000), `rolls through zero: ${[...new Set(mid)].join(' ')}`);
-  for (let k = 1; k < mid.length; k++) assert.ok(mid[k] >= mid[k - 1], 'the count only rises while the seam passes');
   // the call to action
-  s = await at(15.3);
+  s = await at(15.4);
   assert.strictEqual(s.say, T.say1 + T.say2, 'the headline is complete');
   assert.deepStrictEqual([s.good, s.bad, s.weeks], [[], [], []], 'the lines and the weeks have left before the headline');
   assert.ok(s.sky > 0.99, 'on the sunset');
-  for (const t of [0, 2, 4, 6, 8, 9.5, 10.5, 11.5, 13, 14.5, 15.8, 16.5]) { await at(t); await page.screenshot({ path: path.join(OUT, `t${String(t).replace('.', '_')}.png`) }); }
+  for (const t of [0, 2, 4, 6, 7.3, 8.5, 9.4, 10.5, 12.5, 14.5, 16, 16.6]) { await at(t); await page.screenshot({ path: path.join(OUT, `t${String(t).replace('.', '_')}.png`) }); }
   // the price slide is underneath before the sun opens, and comes in with its rows
   await at(15.9);
   assert.strictEqual(await page.evaluate(() => document.querySelector('#stage .slide.anim')?.classList.contains('price')), true);
@@ -145,7 +148,7 @@ test('nothing lies on top of anything else, at any time (every 0.1 s)', { timeou
     return out;
   });
   const hits = [];
-  for (let t = 0; t <= 15.5 + 1e-9; t += 0.1) {
+  for (let t = 0; t <= 15.6 + 1e-9; t += 0.1) {
     await page.evaluate(t => window.__wtg.seek(t), t);
     const b = await boxes();
     for (let i = 0; i < b.length; i++) for (let j = i + 1; j < b.length; j++) {
