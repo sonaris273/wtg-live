@@ -97,7 +97,7 @@ IT-Team die Formel geprüft hat. Anleitung für das IT-Team: `web/src/offer/READ
 
 ## Die Animation vor der Preisfolie
 
-Wenn du von der Folie davor einen Schritt weiter auf die Preisfolie gehst, läuft zuerst 19,5 Sekunden eine
+Wenn du von der Folie davor einen Schritt weiter auf die Preisfolie gehst, läuft zuerst 20,5 Sekunden eine
 Animation: erst der Sturm „Ohne Guide“ – rechts drei Zeilen, was schiefgehen kann (Jobsuche, Visum, keine
 Hilfe), und mit jeder Zeile vergehen links zwei Wochen: −1.000 €, −2.000 €, −3.000 €. Dann geht die Sonne
 auf und stellt den Zähler auf 0. Die drei Zeilen klappen einzeln ins Gute um, und links zählt es mit hoch:

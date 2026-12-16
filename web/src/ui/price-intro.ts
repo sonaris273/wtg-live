@@ -18,11 +18,12 @@
 //    6.2 –  8.8  sunrise, the wave of light; it takes the counter back to 0 and empties the weeks
 //    8.6 – 11.2  the lines flip one by one (a second apart), and with each its two weeks of slide 13 come
 //                back: the counter +200, +1.600, +3.000 €
-//   11.6 – 13.3  three stickers are slapped onto the third line's card ("+ Anwälte" …), 0.7 s apart, each
-//                with a small impact; they cover the card, like stickers do, and stand until 14.3
-//   14.3 – 15.4  the card shakes and throws the stickers off; its line is there again
-//   15.4 – 18.0  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
-//   18.0 – 19.5  the sun opens onto the price slide, its card and rows come in, the monthly price last
+//   12.6 – 14.3  three stickers are slapped onto the third line's card ("+ Anwälte" …), 0.7 s apart, each
+//                with a small impact: little characters, die-cut with a white edge, that blink and sway;
+//                they cover the card, like stickers do, and stand until 15.3
+//   15.3 – 16.4  the card shakes and throws the stickers off; its line is there again
+//   16.4 – 19.0  the lines and the counter leave, a burst of sparks out of the sun: "Spar mit uns!", it stands
+//   19.0 – 20.5  the sun opens onto the price slide, its card and rows come in, the monthly price last
 // The sun has the middle to itself (the counter is left of it, the lines right of it); texts that share a
 // place change one after the other, never through each other.
 //
@@ -35,10 +36,10 @@ import { run } from './timeline';
 import { $, $$, clamp, E, esc, lerp, mk, seg } from './util';
 
 const T = de.intro;
-export const INTRO_SECONDS = 19.5;
+export const INTRO_SECONDS = 20.5;
 const WEEKS = 6, STEP = 500, GAIN = [-500, 700, 700, 700, 700, 700];
 /** When things happen (seconds): lines come in (a week ticks TICK after each), lightning, the wave, lines flip, stickers, the card shakes them off, leaving, burst, opening. */
-const I0 = 1.2, ID = 1.5, TICK = .22, FLASH = 5.5, WAVE0 = 6.2, WAVE1 = 8.8, F0 = 8.6, FD = 1, S0 = 11.6, SD = .7, SHAKE = 14.3, LEAVE = 15.4, BURST = 15.9, OPEN = 18;
+const I0 = 1.2, ID = 1.5, TICK = .22, FLASH = 5.5, WAVE0 = 6.2, WAVE1 = 8.8, F0 = 8.6, FD = 1, S0 = 12.6, SD = .7, SHAKE = 15.3, LEAVE = 16.4, BURST = 16.9, OPEN = 19;
 /** Weeks per line, and when week `k` lands (storm) and comes back (sunset): the two of a line 0.2 s apart. */
 const PER = WEEKS / T.pairs.length;
 const weekIn = (k: number) => I0 + Math.floor(k / PER) * ID + TICK + (k % PER) * .2;
@@ -52,11 +53,45 @@ const SUN = { x: 50, y: 66 };
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const CROSS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17"/></svg>';
 const MINUS = '−';
-/** One icon per sticker, for its subject: scales (lawyers), a robot (the virtual staff), a phone with a star (the app). */
-const STICKER_ICON = [
-  '<path d="M12 4v16M8 20h8M5 7h14M5 7l-2.6 6.2a2.8 2.8 0 0 0 5.2 0zM19 7l-2.6 6.2a2.8 2.8 0 0 0 5.2 0z"/>',
-  '<rect x="5" y="8.5" width="14" height="10.5" rx="3"/><path d="M12 4.5v4M9.2 13h.01M14.8 13h.01M9.5 16h5M2.8 12.5v3M21.2 12.5v3"/><circle cx="12" cy="3.6" r="1"/>',
-  '<rect x="7" y="2.5" width="10" height="19" rx="2.6"/><path d="M12 7.6l1.15 2.3 2.55.38-1.85 1.8.44 2.52L12 13.4l-2.29 1.2.44-2.52-1.85-1.8 2.55-.38z"/>',
+/* ---------- the stickers' little characters (drawn here: flat shapes with a face, no image files) ---------- */
+const INK = '#2a1240';
+const face = (x: number, y: number, k = 1, ink = INK, cheeks = true): string =>
+  `<circle class="eye" cx="${x - 3.6 * k}" cy="${y}" r="${1.5 * k}" fill="${ink}"/><circle class="eye" cx="${x + 3.6 * k}" cy="${y}" r="${1.5 * k}" fill="${ink}"/>` +
+  `<path d="M${x - 3.4 * k} ${y + 3.8 * k}q${3.4 * k} ${3 * k} ${6.8 * k} 0" stroke="${ink}" stroke-width="${1.5 * k}" stroke-linecap="round" fill="none"/>` +
+  (cheeks ? `<circle cx="${x - 6.4 * k}" cy="${y + 3.2 * k}" r="${1.7 * k}" fill="#ff8a8a" opacity=".75"/><circle cx="${x + 6.4 * k}" cy="${y + 3.2 * k}" r="${1.7 * k}" fill="#ff8a8a" opacity=".75"/>` : '');
+/** A little robot head: antenna, ears, a dark visor with bright eyes and a smile. */
+const bot = (cx: number, cy: number, w: number, h: number, col: string, dark: string): string =>
+  `<path d="M${cx} ${cy - h / 2}v-5.5" stroke="${dark}" stroke-width="1.8" stroke-linecap="round" fill="none"/><circle cx="${cx}" cy="${cy - h / 2 - 7}" r="2.5" fill="#ffd35c"/>` +
+  `<rect x="${cx - w / 2 - 2.4}" y="${cy - 3.2}" width="${w + 4.8}" height="6.4" rx="3.2" fill="${dark}"/>` +
+  `<rect x="${cx - w / 2}" y="${cy - h / 2}" width="${w}" height="${h}" rx="${h * .34}" fill="${col}"/>` +
+  `<rect x="${cx - w / 2 + 2.8}" y="${cy - h / 2 + 3}" width="${w - 5.6}" height="${h - 6.4}" rx="${(h - 6.4) * .42}" fill="#1d1035"/>` +
+  face(cx, cy - 1.4, w / 26, '#fff', false) +
+  `<circle cx="${cx - w * .3}" cy="${cy + 1.6}" r="${w * .055}" fill="#ff8a8a" opacity=".9"/><circle cx="${cx + w * .3}" cy="${cy + 1.6}" r="${w * .055}" fill="#ff8a8a" opacity=".9"/>`;
+const star = (cx: number, cy: number, R: number, r: number): string =>
+  'M' + Array.from({ length: 10 }, (_, n) => { const a = -Math.PI / 2 + n * Math.PI / 5, q = n % 2 ? r : R; return `${(cx + Math.cos(a) * q).toFixed(2)} ${(cy + Math.sin(a) * q).toFixed(2)}`; }).join('L') + 'Z';
+const spark = (x: number, y: number, q: number): string => `<path d="M${x} ${y - q}q${q * .18} ${q * .82} ${q} ${q}q${-q * .82} ${q * .18}${-q} ${q}q${-q * .18}${-q * .82}${-q}${-q}q${q * .82}${-q * .18} ${q}${-q}z" fill="#ffd35c"/>`;
+/**
+ * One character per sticker, for its subject: a smiling pair of scales (the lawyers), three little robots (the
+ * three virtual staff), a happy phone with a star (the app). Each `[viewBox, shapes]`.
+ */
+const STICKER_ART: [string, string][] = [
+  ['0 0 64 60',
+    '<rect x="19" y="50" width="26" height="6" rx="3" fill="#e9a52a"/><rect x="29.5" y="14" width="5" height="38" rx="2.5" fill="#f5b63a"/>' +
+    '<rect x="7" y="13" width="50" height="5" rx="2.5" fill="#e9a52a"/><circle cx="32" cy="11" r="4.6" fill="#ffd35c"/>' +
+    '<path d="M12 18L5.5 33M12 18l6.5 15M52 18l-6.5 15M52 18l6.5 15" stroke="#b9791a" stroke-width="1.6" stroke-linecap="round" fill="none"/>' +
+    '<path d="M3 33h18a9 9 0 0 1-18 0z" fill="#ffd35c"/><path d="M43 33h18a9 9 0 0 1-18 0z" fill="#ffd35c"/>' +
+    '<circle cx="32" cy="33" r="10.5" fill="#f5b63a"/><circle cx="32" cy="33" r="8.6" fill="#fff6d6"/>' + face(32, 31.4, .92)],
+  ['0 0 84 58',
+    bot(17, 38, 20, 16, '#ffd35c', '#c9941f') + bot(67, 38, 20, 16, '#ff8a5c', '#d95f3a') + bot(42, 33, 27, 22, '#5fe89a', '#2fae6a') +
+    spark(8, 12, 3.4) + spark(77, 13, 2.8)],
+  ['0 0 66 62',
+    '<path d="M19 36q-9-2-10-11M47 36q9-2 10-11" stroke="#2b1a78" stroke-width="3.8" stroke-linecap="round" fill="none"/>' +
+    '<circle cx="9" cy="24" r="2.9" fill="#2b1a78"/><circle cx="57" cy="24" r="2.9" fill="#2b1a78"/>' +
+    '<rect x="19" y="8" width="28" height="48" rx="7.5" fill="#2b1a78"/><rect x="22.5" y="13.5" width="21" height="36" rx="4.5" fill="#ffcf6b"/>' +
+    '<rect x="22.5" y="34" width="21" height="15.5" rx="4.5" fill="#ffb35c"/><rect x="22.5" y="34" width="21" height="6" fill="#ffb35c"/>' +
+    '<rect x="29.5" y="10" width="7" height="1.8" rx=".9" fill="#6a58c4"/><rect x="29" y="51.6" width="8" height="1.7" rx=".85" fill="#6a58c4"/>' +
+    face(33, 27.5, 1) +
+    `<circle cx="49" cy="11" r="8.6" fill="#ff7a59"/><path d="${star(49, 11, 5.6, 2.4)}" fill="#fff"/>` + spark(7, 44, 3) + spark(59, 46, 2.4)],
 ];
 const money = (v: number): string => {
   const r = Math.round(v / 50) * 50, a = Math.abs(r);
@@ -105,7 +140,7 @@ function build(): HTMLElement {
       <ul class="in-list">${T.pairs.map(p => `<li>
         <span class="in-face bad"><span class="mk">${CROSS}</span><span class="tx">${esc(p.bad)}</span></span>
         <span class="in-face good"><span class="mk">${CHECK}</span><span class="tx">${esc(p.good)}</span></span></li>`).join('')}</ul>
-      <div class="in-stk">${T.plus.map((x, i) => `<span class="in-st s${i + 1}"><i class="ic"><svg viewBox="0 0 24 24" aria-hidden="true">${STICKER_ICON[i]}</svg></i><b>${esc(x)}</b></span>`).join('')}</div>
+      <div class="in-stk">${T.plus.map((x, i) => `<span class="in-st s${i + 1}"><svg class="art" viewBox="${(STICKER_ART[i] as [string, string])[0]}" aria-hidden="true">${(STICKER_ART[i] as [string, string])[1]}</svg><b>${esc(x)}</b></span>`).join('')}</div>
     </div>
     <h2 class="in-say"><span class="a">${letters(T.say1)}</span><span class="b">${letters(T.say2)}</span></h2>
     <div class="in-ring"></div>
@@ -381,7 +416,10 @@ export function priceIntro(a: HTMLElement, b: HTMLElement, done: () => void): vo
       const tf = SHAKE + .14 + i * .11, f = seg(t, tf, tf + .65);
       // riding the card's shake, then falling: down with gravity, a little sideways, tumbling
       const ride = t > SHAKE && t <= tf ? Math.exp(-(t - SHAKE) * 5) * Math.sin((t - SHAKE) * 42) : 0;
-      const rot = ([-5, 2.6, -2][i] as number) + (1 - E.outC(p)) * (i % 2 ? -9 : 9) + ride * 2.4 + (i % 2 ? -1 : 1) * 38 * f;
+      // on the card they sway a little and blink twice, like something alive
+      const sway = s2 > 0 && t < tf ? Math.sin(s2 * 3.1 + i * 1.7) * .6 * Math.min(1, s2 * 2) : 0;
+      const rot = ([-3, 1.6, -1.2][i] as number) + (1 - E.outC(p)) * (i % 2 ? -9 : 9) + sway + ride * 2.4 + (i % 2 ? -1 : 1) * 38 * f;
+      e.classList.toggle('blink', (s2 > .55 && s2 < .68) || (s2 > 1.55 && s2 < 1.67));
       e.dataset.on = p >= 1 && t < tf ? '1' : '';
       e.style.opacity = op(seg(p, 0, .3) * (1 - seg(f, .55, 1)));
       e.style.transform = `translate(${px(((i - 1) * 3.4 * f + ride * .5) * u)},${px(27 * f * f * u)}) rotate(${rot.toFixed(2)}deg) ` +

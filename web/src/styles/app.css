@@ -653,22 +653,23 @@ body.relayout #offer-chip{view-transition-name:wtg-chip}
 .in-face.good .mk{background:#1f9d57;color:#fff}
 .in-face.good .tx{font-weight:800}
 /* The stickers slapped onto the third line's card (owner: like real stickers, they cover it; in the end the
-   card shakes them off). Die-cut labels with a white edge, a few degrees askew, each with a round icon for
-   its subject sticking out on the left. `.in-stk` is the third card's box. */
+   card shakes them off; "much cooler, really likeable"). Each is a little character (price-intro.ts) cut out
+   with a white edge (the chain of drop-shadows follows its outline) and a label joined to it, a few degrees
+   askew. `.in-stk` is the third card's box. */
 .in-stk{position:absolute;left:58.5cqw;top:35cqw;width:37.5cqw;height:8.8cqw;pointer-events:none}
-.in-st{position:absolute;display:block;box-sizing:border-box;height:4.3cqw;padding:0 1.6cqw 0 4.9cqw;border:.36cqw solid #fff;border-radius:1.2cqw;line-height:3.58cqw;
-  font-weight:800;font-size:1.85cqw;letter-spacing:-.015em;white-space:nowrap;opacity:0;transform-origin:50% 50%;
-  box-shadow:0 .9cqw 2.2cqw rgba(16,4,34,.5),0 .15cqw .3cqw rgba(16,4,34,.35)}
-.in-st b{font-weight:800}
-.in-st .ic{position:absolute;left:-1.3cqw;top:50%;width:5.7cqw;height:5.7cqw;margin-top:-2.85cqw;box-sizing:border-box;padding:1.05cqw;border:.36cqw solid #fff;
-  border-radius:50%;box-shadow:0 .5cqw 1.2cqw rgba(16,4,34,.4)}
-#intro .in-st .ic svg{stroke-width:2.1}
-.in-st.s1{left:-.6cqw;top:-1.2cqw;background:#ffd35c;color:#1d1035}
-.in-st.s1 .ic{background:#1d1035;color:#ffd35c}
-.in-st.s2{right:-1.4cqw;top:2.4cqw;background:linear-gradient(90deg,#fc7465,#ff9a3c);color:#fff}
-.in-st.s2 .ic{background:#fff;color:#f0614f}
-.in-st.s3{left:3cqw;top:6.1cqw;background:linear-gradient(90deg,#2b1a78,#5a2a9a);color:#fff}
-.in-st.s3 .ic{background:#ffd35c;color:#2b1a78}
+.in-st{position:absolute;display:flex;align-items:center;height:5.8cqw;white-space:nowrap;opacity:0;transform-origin:50% 50%;will-change:transform}
+#intro .in-st .art{position:relative;z-index:1;flex:none;width:auto;height:5.8cqw;margin-right:-1.3cqw;fill:initial;stroke:none;stroke-width:0;overflow:visible;
+  filter:drop-shadow(.26cqw 0 0 #fff) drop-shadow(-.26cqw 0 0 #fff) drop-shadow(0 .26cqw 0 #fff) drop-shadow(0 -.26cqw 0 #fff) drop-shadow(0 .5cqw .7cqw rgba(16,4,34,.45))}
+.in-st .eye{transform-box:fill-box;transform-origin:50% 50%}
+.in-st.blink .eye{transform:scaleY(.12)}
+.in-st b{display:block;box-sizing:border-box;height:4.1cqw;padding:0 1.6cqw 0 2.1cqw;border:.36cqw solid #fff;border-radius:1.15cqw;line-height:3.38cqw;
+  font-weight:800;font-size:1.8cqw;letter-spacing:-.015em;box-shadow:0 .9cqw 2.2cqw rgba(16,4,34,.5),0 .15cqw .3cqw rgba(16,4,34,.35)}
+.in-st.s1{left:-.6cqw;top:-1.4cqw}
+.in-st.s1 b{background:#ffd35c;color:#1d1035}
+.in-st.s2{right:-1.4cqw;top:2.9cqw}
+.in-st.s2 b{background:linear-gradient(90deg,#fc7465,#ff9a3c);color:#fff}
+.in-st.s3{left:1.4cqw;top:7.2cqw}
+.in-st.s3 b{background:linear-gradient(90deg,#2b1a78,#5a2a9a);color:#fff}
 .in-rays{position:absolute;left:50%;top:66%;width:120cqw;height:120cqw;border-radius:50%;
   background:repeating-conic-gradient(from 0deg,rgba(255,226,150,0) 0deg,rgba(255,232,170,.42) 1.6deg,rgba(255,226,150,0) 4deg,rgba(255,226,150,0) 11.25deg,rgba(255,214,140,.2) 13deg,rgba(255,226,150,0) 15deg,rgba(255,226,150,0) 22.5deg);
   -webkit-mask-image:radial-gradient(circle,rgba(0,0,0,.9) 8%,rgba(0,0,0,.35) 30%,transparent 60%);mask-image:radial-gradient(circle,rgba(0,0,0,.9) 8%,rgba(0,0,0,.35) 30%,transparent 60%)}

@@ -803,14 +803,17 @@ on "24/7 dein Guide an deiner Seite": "+ Anwälte", "+ 3 virtuelle Mitarbeiter",
 Markt" (his wording, "App" not "Software"), slapped on; a first placement in rows below the card, enlarged,
 was wrong for him, and so was a card that grows to hold them: the cards keep their size, the stickers are
 slapped onto the card and cover it, each has an icon for its subject, and in the end the card shakes them
-off. The animation is 19.5 s now.
+off; (9) the stickers a second later and "much cooler, really likeable": each is now a little character
+with a face (a smiling pair of scales, three robots, a happy phone with a star), die-cut with a white
+edge, that sways and blinks; placed so that every label can be read. The animation is 20.5 s now.
 
 Done and verified (Chromium, test camera):
 - `web/src/ui/price-intro.ts`, styles at the end of `web/src/styles/app.css`, texts `intro` in
   `web/src/i18n/de.ts`, hook in `go()` (`web/src/ui/stage.ts`), skip for guests in `web/src/call/call.ts`.
 - `e2e/intro.test.cjs`, 6 tests (the story test also: no sticker before the third line has flipped, then
-  one every 0.7 s, each lying on the third card and with its icon; after the shake they are gone and the
-  three lines stand free; in a call both are on the price slide after 19.6 s):
+  a second after it one every 0.7 s, each lying on the third card and a character with a face, no sticker
+  over another one's text; after the shake they are gone and the three lines stand free; in a call both
+  are on the price slide after 20.7 s):
   - the story in order: three lines; with line k the counter is at −1.000·k and 2k weeks stand, no
     amounts on the lines; the wave takes the counter up to 0 (never down) and empties the weeks while
     the lines wait; then with line k flipped the counter is at +200, +1.600, +3.000 and the weeks read
